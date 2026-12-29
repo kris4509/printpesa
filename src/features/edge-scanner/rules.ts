@@ -16,7 +16,7 @@ export const DEFAULT_EDGE_SCANNER_CONFIG: EdgeScannerConfig = {
     takeProfit: 3,
     stopLoss: 6,
     martingaleMultiplier: 2,
-    cooldownSeconds: 5,
+    cooldownSeconds: 8,
     maxConsecutiveLosses: 3,
     resetStakeOnRotate: true,
     overEntryDigits: [5, 6],
