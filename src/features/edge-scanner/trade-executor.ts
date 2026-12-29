@@ -196,7 +196,10 @@ export const executeEdgeScannerTrade = async ({
                     won,
                     buyPrice,
                     payout,
-                    exitTickDisplay: poc.exit_tick_display_value,
+                    exitTickDisplay:
+                        poc.exit_tick_display_value ??
+                        poc.exit_spot_display_value ??
+                        (poc.exit_tick !== undefined ? String(poc.exit_tick) : undefined),
                 });
             }
         });

@@ -101,9 +101,12 @@ export const EdgeScannerModal: React.FC = observer(() => {
 
     const exportTradesCsv = () => {
         if (recentTrades.length === 0) return;
-        const header = 'Time,Contract ID,Market,Contract,Stake,Profit,Result\n';
+        const header = 'Time,Contract ID,Market,Contract,Exit Spot,Stake,Profit,Result\n';
         const rows = recentTrades
-            .map(t => `${t.timestamp},${t.contractId},${t.symbol},${t.label},${t.stake.toFixed(2)},${t.profit.toFixed(2)},${t.won ? 'WIN' : 'LOSS'}`)
+            .map(
+                t =>
+                    `${t.timestamp},${t.contractId},${t.symbol},${t.label},${t.exitSpot ?? ''},${t.stake.toFixed(2)},${t.profit.toFixed(2)},${t.won ? 'WIN' : 'LOSS'}`
+            )
             .join('\n');
         const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -860,6 +863,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                                 <th>Time</th>
                                                 <th>Market</th>
                                                 <th>Contract</th>
+                                                <th>Exit Spot</th>
                                                 <th>Stake</th>
                                                 <th>P/L</th>
                                             </tr>
@@ -870,6 +874,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                                     <td>{t.timestamp}</td>
                                                     <td>{t.symbol}</td>
                                                     <td>{t.label}</td>
+                                                    <td>{t.exitSpot ?? '—'}</td>
                                                     <td>${t.stake.toFixed(2)}</td>
                                                     <td className={t.won ? 'is-win' : 'is-loss'}>
                                                         {t.won ? '+' : '-'}${Math.abs(t.profit).toFixed(2)}

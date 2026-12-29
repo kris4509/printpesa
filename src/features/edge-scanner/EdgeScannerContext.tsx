@@ -643,9 +643,10 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 );
                 currentStakeRef.current = resetStake;
                 setCurrentStake(resetStake);
+                const exitLabel = result.exitTickDisplay ? ` • Exit ${result.exitTickDisplay}` : '';
                 addLog(
                     'success',
-                    `WIN #${result.contractId} (${spec.label} on ${symbol}): +$${result.profit.toFixed(2)} • Session $${nextProfit.toFixed(2)}`
+                    `WIN #${result.contractId} (${spec.label} on ${symbol}${exitLabel}): +$${result.profit.toFixed(2)} • Session $${nextProfit.toFixed(2)}`
                 );
             } else {
                 setLossesCount(prev => prev + 1);
@@ -661,9 +662,10 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 );
                 currentStakeRef.current = nextStake;
                 setCurrentStake(nextStake);
+                const exitLabel = result.exitTickDisplay ? ` • Exit ${result.exitTickDisplay}` : '';
                 addLog(
                     'warn',
-                    `LOSS #${result.contractId} (${spec.label} on ${symbol}): -$${Math.abs(result.profit).toFixed(2)} • Next stake $${nextStake.toFixed(2)} (Loss ${nextLossCount})`
+                    `LOSS #${result.contractId} (${spec.label} on ${symbol}${exitLabel}): -$${Math.abs(result.profit).toFixed(2)} • Next stake $${nextStake.toFixed(2)} (Loss ${nextLossCount})`
                 );
             }
 
@@ -677,6 +679,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                         profit: result.profit,
                         won: result.won,
                         timestamp: formatTime(),
+                        exitSpot: result.exitTickDisplay,
                     },
                     ...prev,
                 ].slice(0, MAX_TRADES)

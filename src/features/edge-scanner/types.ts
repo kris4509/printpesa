@@ -87,6 +87,7 @@ export interface EdgeScannerTradeRecord {
     profit: number;
     won: boolean;
     timestamp: string;
+    exitSpot?: string;
 }
 
 export interface EdgeScannerPosition {
