@@ -54,10 +54,13 @@
     border-right: none;
     border-radius: 16px 0 0 16px;
     box-shadow: -6px 0 40px rgba(0, 0, 0, 0.5), inset 1px 0 0 rgba(255, 255, 255, 0.04);
-    transition: right 0.32s cubic-bezier(0.4, 0, 0.2, 1), width 0.22s ease;
+    transition: right 0.32s cubic-bezier(0.4, 0, 0.2, 1), width 0.22s ease, opacity 0.2s ease, visibility 0.2s ease;
     display: flex;
     flex-direction: column;
     gap: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
 
     // Custom scrollbar
     &::-webkit-scrollbar { width: 4px; }
@@ -66,6 +69,9 @@
 
     &--open {
         right: 0;
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
     }
 
     &--minimized {
