@@ -188,6 +188,21 @@ describe('EdgeScanner rules', () => {
         expect(computeNextStake(1, 1, false, 2)).toBe(2);
         expect(computeNextStake(1, 2, false, 2)).toBe(4);
         expect(computeNextStake(1, 1, false, 1.5)).toBe(1.5);
+        // Enforces optional maxStake hard cap
+        expect(computeNextStake(1, 5, false, 2, 8)).toBe(8);
+    });
+
+    it('supports configurable Over 1 recovery 1 barrier (Over 3 XML vs Over 4)', () => {
+        expect(getContractForLossCount('over_1', 1, 3)).toMatchObject({
+            contractType: 'DIGITOVER',
+            barrier: 3,
+            label: 'Over 3',
+        });
+        expect(getContractForLossCount('over_1', 1, 4)).toMatchObject({
+            contractType: 'DIGITOVER',
+            barrier: 4,
+            label: 'Over 4',
+        });
     });
 
     it('blocks markets when an entry digit has a green (highest) or red (lowest) bar', () => {

@@ -32,6 +32,18 @@ export interface EdgeScannerConfig {
     requireEntryTrigger: boolean;
     /** Require entry digit(s) to NOT be highest (green) or lowest (red) bar */
     requireNoRedGreenOnEntry: boolean;
+    /** Hard stake ceiling enforced before every order */
+    maxStake: number;
+    /** Consecutive qualifying ticks required before locking a market */
+    confirmTicks: number;
+    /** Over 1 mode 1st recovery barrier: 3 (V2.1 XML) or 4 (default) */
+    overRecovery1Barrier: 3 | 4;
+    /** Enable/disable daily profit & loss cap */
+    dailyCapEnabled: boolean;
+    dailyProfitCap: number;
+    dailyLossCap: number;
+    /** Subtle Web Audio chimes on Target Profit, Stop Loss, and qualification */
+    soundAlertsEnabled: boolean;
 }
 
 export interface MarketDigitStats {

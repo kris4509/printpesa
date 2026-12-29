@@ -488,7 +488,8 @@ $es-violet: #a78bfa;
         }
 
         &--stop_loss,
-        &--max_losses {
+        &--max_losses,
+        &--daily_cap {
             border-color: rgba($es-rose, 0.55);
             background: rgba($es-rose, 0.12);
             color: $es-rose;
@@ -647,7 +648,8 @@ $es-violet: #a78bfa;
             font-weight: 500;
         }
 
-        input {
+        input,
+        select {
             width: 100%;
             box-sizing: border-box;
             padding: 0.65rem 0.8rem;
@@ -967,6 +969,54 @@ $es-violet: #a78bfa;
     &__log-time {
         color: $es-text-muted;
         flex-shrink: 0;
+    }
+
+    // Trade History Table
+    &__history-wrap {
+        max-height: 16rem;
+        overflow: auto;
+        background: $es-bg-input;
+        border: 1px solid $es-border;
+        border-radius: 0.6rem;
+    }
+
+    &__history-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 1.05rem;
+
+        th,
+        td {
+            padding: 0.55rem 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid $es-border;
+            white-space: nowrap;
+        }
+
+        th {
+            position: sticky;
+            top: 0;
+            background: $es-bg-panel;
+            color: $es-text-muted;
+            font-size: 0.98rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        td {
+            color: $es-text-secondary;
+
+            &.is-win {
+                color: $es-emerald;
+                font-weight: 700;
+            }
+
+            &.is-loss {
+                color: $es-rose;
+                font-weight: 700;
+            }
+        }
     }
 
     // Footer controls

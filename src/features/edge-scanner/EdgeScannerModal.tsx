@@ -1,15 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import {
     Activity,
     ArrowDownRight,
     ArrowUpRight,
+    Download,
     Minus,
     Pause,
     Play,
     Radar,
     RotateCcw,
     Square,
+    Volume2,
+    VolumeX,
     X,
 } from 'lucide-react';
 import { useStore } from '@/hooks/useStore';
@@ -65,6 +68,9 @@ export const EdgeScannerModal: React.FC = observer(() => {
         bestUnderCandidate,
         stopReason,
         dismissStopReason,
+        dailyPnl,
+        resetDailyPnl,
+        pendingConfirmInfo,
         sessionProfit,
         currentStake,
         consecutiveLosses,
@@ -72,6 +78,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
         winsCount,
         lossesCount,
         logs,
+        recentTrades,
         startScanning,
         toggleAutoTrade,
         stopEngine,
@@ -79,12 +86,33 @@ export const EdgeScannerModal: React.FC = observer(() => {
         clearLogs,
     } = useEdgeScanner();
 
+    const [showHistory, setShowHistory] = useState(false);
+
     if (!isModalOpen) return null;
 
     const displayState = isPaused ? 'PAUSED' : engineState;
     const stateClass = displayState.toLowerCase();
     const targetDigits = getTargetDigitsForMode(activeStrategy);
-    const nextContractSpec = getContractForLossCount(activeStrategy, consecutiveLosses);
+    const nextContractSpec = getContractForLossCount(
+        activeStrategy,
+        consecutiveLosses,
+        config.overRecovery1Barrier
+    );
+
+    const exportTradesCsv = () => {
+        if (recentTrades.length === 0) return;
+        const header = 'Time,Contract ID,Market,Contract,Stake,Profit,Result\n';
+        const rows = recentTrades
+            .map(t => `${t.timestamp},${t.contractId},${t.symbol},${t.label},${t.stake.toFixed(2)},${t.profit.toFixed(2)},${t.won ? 'WIN' : 'LOSS'}`)
+            .join('\n');
+        const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `edgescanner-trades-${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
 
     const accountBalance = client?.balance ? Number(client.balance).toFixed(2) : '--';
     const accountCurrency = client?.currency || 'USD';
@@ -144,6 +172,14 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 {accountBalance} {accountCurrency}
                             </strong>
                         </div>
+                        <button
+                            type='button'
+                            className='es-modal__icon-btn'
+                            onClick={() => updateConfig({ soundAlertsEnabled: !config.soundAlertsEnabled })}
+                            title={config.soundAlertsEnabled ? 'Mute sound alerts' : 'Enable sound alerts'}
+                        >
+                            {config.soundAlertsEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                        </button>
                         <button
                             type='button'
                             className='es-modal__icon-btn'
@@ -250,6 +286,8 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                         ? 'STOP LOSS HIT'
                                         : stopReason.type === 'max_losses'
                                         ? 'MAX LOSS GUARD HIT'
+                                        : stopReason.type === 'daily_cap'
+                                        ? 'DAILY CAP HIT'
                                         : 'ENGINE STOPPED'}
                                 </strong>
                                 <span>{stopReason.message}</span>
@@ -484,6 +522,108 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <label>Recovery Loss Count</label>
                                 <input type='text' readOnly value={`${consecutiveLosses} / ${config.maxConsecutiveLosses}`} />
                             </div>
+                            <div className='es-modal__field'>
+                                <label htmlFor='es-max-stake'>Max Stake Cap ($)</label>
+                                <input
+                                    id='es-max-stake'
+                                    type='number'
+                                    disabled={isConfigLocked}
+                                    min={0.35}
+                                    step={0.5}
+                                    value={config.maxStake}
+                                    onChange={e => handleNumberChange('maxStake', e.target.value, 0.35)}
+                                />
+                            </div>
+                            <div className='es-modal__field'>
+                                <label htmlFor='es-confirm-ticks'>Confirm Hold (ticks)</label>
+                                <input
+                                    id='es-confirm-ticks'
+                                    type='number'
+                                    disabled={isConfigLocked}
+                                    min={1}
+                                    max={20}
+                                    step={1}
+                                    value={config.confirmTicks}
+                                    onChange={e => handleNumberChange('confirmTicks', e.target.value, 1, 20)}
+                                />
+                            </div>
+                            <div className='es-modal__field'>
+                                <label htmlFor='es-over-r1'>Over 1 Recovery 1</label>
+                                <select
+                                    id='es-over-r1'
+                                    disabled={isConfigLocked}
+                                    value={config.overRecovery1Barrier}
+                                    onChange={e =>
+                                        updateConfig({ overRecovery1Barrier: Number(e.target.value) === 3 ? 3 : 4 })
+                                    }
+                                >
+                                    <option value={4}>Over 4 (higher payout)</option>
+                                    <option value={3}>Over 3 (V2.1 XML match)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        {/* Optional Daily Profit / Loss Cap */}
+                        <div className='es-modal__entry-bar'>
+                            <div className='es-modal__entry-bar-top'>
+                                <label className='es-modal__rotate-toggle'>
+                                    <input
+                                        type='checkbox'
+                                        disabled={isConfigLocked}
+                                        checked={config.dailyCapEnabled}
+                                        onChange={e => updateConfig({ dailyCapEnabled: e.target.checked })}
+                                    />
+                                    <strong style={{ color: '#e2e8f0' }}>Daily Profit / Loss Cap</strong>
+                                    <span style={{ color: '#64748b', fontSize: '1rem' }}>
+                                        ({config.dailyCapEnabled ? 'ON' : 'OFF'})
+                                    </span>
+                                </label>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
+                                    <span style={{ fontFamily: 'monospace', fontSize: '1.08rem', color: '#94a3b8' }}>
+                                        Today P/L:{' '}
+                                        <strong style={{ color: dailyPnl >= 0 ? '#10b981' : '#f43f5e' }}>
+                                            {dailyPnl >= 0 ? '+' : '-'}${Math.abs(dailyPnl).toFixed(2)}
+                                        </strong>
+                                    </span>
+                                    <button
+                                        type='button'
+                                        className='es-modal__icon-btn'
+                                        onClick={resetDailyPnl}
+                                        disabled={Boolean(activeContractId)}
+                                        style={{ padding: '0.25rem 0.65rem', fontSize: '1rem' }}
+                                    >
+                                        Reset Daily
+                                    </button>
+                                </div>
+                            </div>
+                            {config.dailyCapEnabled && (
+                                <div className='es-modal__config-grid' style={{ marginTop: '0.4rem' }}>
+                                    <div className='es-modal__field'>
+                                        <label htmlFor='es-daily-tp'>Daily Profit Cap ($)</label>
+                                        <input
+                                            id='es-daily-tp'
+                                            type='number'
+                                            disabled={isConfigLocked}
+                                            min={0.5}
+                                            step={0.5}
+                                            value={config.dailyProfitCap}
+                                            onChange={e => handleNumberChange('dailyProfitCap', e.target.value, 0.5)}
+                                        />
+                                    </div>
+                                    <div className='es-modal__field'>
+                                        <label htmlFor='es-daily-sl'>Daily Loss Cap ($)</label>
+                                        <input
+                                            id='es-daily-sl'
+                                            type='number'
+                                            disabled={isConfigLocked}
+                                            min={0.5}
+                                            step={0.5}
+                                            value={config.dailyLossCap}
+                                            onChange={e => handleNumberChange('dailyLossCap', e.target.value, 0.5)}
+                                        />
+                                    </div>
+                                </div>
+                            )}
                         </div>
                         <div className='es-modal__entry-bar'>
                             <div className='es-modal__entry-bar-top'>
@@ -551,6 +691,19 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 </span>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
+                                {pendingConfirmInfo && !selectedMarket && (
+                                    <span
+                                        style={{
+                                            fontSize: '1.05rem',
+                                            fontWeight: 600,
+                                            fontFamily: 'monospace',
+                                            color: '#22d3ee',
+                                        }}
+                                    >
+                                        Confirming {pendingConfirmInfo.shortLabel} ({pendingConfirmInfo.count}/
+                                        {pendingConfirmInfo.target})
+                                    </span>
+                                )}
                                 {selectedMarket && config.requireEntryTrigger && (
                                     <span
                                         style={{
@@ -658,35 +811,91 @@ export const EdgeScannerModal: React.FC = observer(() => {
                         </div>
                     </div>
 
-                    {/* Action Log */}
+                    {/* Action Log & Trade History */}
                     <div className='es-modal__section'>
                         <div className='es-modal__section-header'>
-                            <h3 className='es-modal__section-title'>Action Log</h3>
-                            {logs.length > 0 && (
+                            <h3 className='es-modal__section-title'>
+                                {showHistory ? `Trade History (${recentTrades.length})` : 'Action Log'}
+                            </h3>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                 <button
                                     type='button'
                                     className='es-modal__icon-btn'
-                                    onClick={clearLogs}
+                                    onClick={() => setShowHistory(v => !v)}
                                     style={{ padding: '0.25rem 0.65rem', fontSize: '1rem' }}
                                 >
-                                    Clear
+                                    {showHistory ? 'Show Log' : `History (${recentTrades.length})`}
                                 </button>
-                            )}
+                                {showHistory && recentTrades.length > 0 && (
+                                    <button
+                                        type='button'
+                                        className='es-modal__icon-btn'
+                                        onClick={exportTradesCsv}
+                                        style={{ padding: '0.25rem 0.65rem', fontSize: '1rem' }}
+                                    >
+                                        <Download size={12} />
+                                        Export CSV
+                                    </button>
+                                )}
+                                {!showHistory && logs.length > 0 && (
+                                    <button
+                                        type='button'
+                                        className='es-modal__icon-btn'
+                                        onClick={clearLogs}
+                                        style={{ padding: '0.25rem 0.65rem', fontSize: '1rem' }}
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                        <div className='es-modal__log-box' role='log' aria-live='polite'>
-                            {logs.length === 0 ? (
-                                <div className='es-modal__log-empty'>
-                                    Press &ldquo;Scan Markets&rdquo; to begin live Volatility index monitoring, or &ldquo;Start Auto-Trade&rdquo; to arm automated execution.
-                                </div>
-                            ) : (
-                                logs.map(entry => (
-                                    <div key={entry.id} className={`es-modal__log-row es-modal__log-row--${entry.level}`}>
-                                        <span className='es-modal__log-time'>{entry.timestamp}</span>
-                                        <span>{entry.message}</span>
+                        {showHistory ? (
+                            <div className='es-modal__history-wrap'>
+                                {recentTrades.length === 0 ? (
+                                    <div className='es-modal__log-empty'>No trades executed in this session yet.</div>
+                                ) : (
+                                    <table className='es-modal__history-table'>
+                                        <thead>
+                                            <tr>
+                                                <th>Time</th>
+                                                <th>Market</th>
+                                                <th>Contract</th>
+                                                <th>Stake</th>
+                                                <th>P/L</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {recentTrades.map(t => (
+                                                <tr key={`${t.contractId}-${t.timestamp}`}>
+                                                    <td>{t.timestamp}</td>
+                                                    <td>{t.symbol}</td>
+                                                    <td>{t.label}</td>
+                                                    <td>${t.stake.toFixed(2)}</td>
+                                                    <td className={t.won ? 'is-win' : 'is-loss'}>
+                                                        {t.won ? '+' : '-'}${Math.abs(t.profit).toFixed(2)}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                )}
+                            </div>
+                        ) : (
+                            <div className='es-modal__log-box' role='log' aria-live='polite'>
+                                {logs.length === 0 ? (
+                                    <div className='es-modal__log-empty'>
+                                        Press &ldquo;Scan Markets&rdquo; to begin live Volatility index monitoring, or &ldquo;Start Auto-Trade&rdquo; to arm automated execution.
                                     </div>
-                                ))
-                            )}
-                        </div>
+                                ) : (
+                                    logs.map(entry => (
+                                        <div key={entry.id} className={`es-modal__log-row es-modal__log-row--${entry.level}`}>
+                                            <span className='es-modal__log-time'>{entry.timestamp}</span>
+                                            <span>{entry.message}</span>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
 

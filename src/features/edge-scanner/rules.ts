@@ -23,6 +23,13 @@ export const DEFAULT_EDGE_SCANNER_CONFIG: EdgeScannerConfig = {
     underEntryDigits: [4, 7, 9],
     requireEntryTrigger: true,
     requireNoRedGreenOnEntry: true,
+    maxStake: 8,
+    confirmTicks: 3,
+    overRecovery1Barrier: 4,
+    dailyCapEnabled: false,
+    dailyProfitCap: 6,
+    dailyLossCap: 6,
+    soundAlertsEnabled: true,
 };
 
 export const getEntryDigitsForMode = (
@@ -283,7 +290,8 @@ export const evaluateMarketQualification = (
  */
 export const getContractForLossCount = (
     mode: EdgeScannerMode,
-    lossCount: number
+    lossCount: number,
+    overRecovery1Barrier: 3 | 4 = 4
 ): TradeContractSpec => {
     const safeLoss = Math.max(0, Math.floor(lossCount));
 
@@ -299,8 +307,8 @@ export const getContractForLossCount = (
         if (safeLoss === 1) {
             return {
                 contractType: 'DIGITOVER',
-                barrier: 4,
-                label: 'Over 4',
+                barrier: overRecovery1Barrier,
+                label: `Over ${overRecovery1Barrier}`,
                 stepLabel: 'Recovery 1',
             };
         }
@@ -338,19 +346,26 @@ export const getContractForLossCount = (
 };
 
 /**
- * Compute stake for the next trade after a result.
+ * Compute stake for the next trade after a result, optionally clamped by maxStake.
  */
 export const computeNextStake = (
     baseStake: number,
     currentStake: number,
     won: boolean,
-    martingaleMultiplier: number
+    martingaleMultiplier: number,
+    maxStake?: number
 ): number => {
+    let next: number;
     if (won) {
-        return Number(Math.max(0.35, baseStake).toFixed(2));
+        next = Math.max(0.35, baseStake);
+    } else {
+        const mult = Number.isFinite(martingaleMultiplier) && martingaleMultiplier >= 1 ? martingaleMultiplier : 1;
+        next = Math.max(0.35, currentStake * mult);
     }
-    const mult = Number.isFinite(martingaleMultiplier) && martingaleMultiplier >= 1 ? martingaleMultiplier : 1;
-    return Number(Math.max(0.35, currentStake * mult).toFixed(2));
+    if (typeof maxStake === 'number' && Number.isFinite(maxStake) && maxStake >= 0.35) {
+        next = Math.min(next, maxStake);
+    }
+    return Number(next.toFixed(2));
 };
 
 /**

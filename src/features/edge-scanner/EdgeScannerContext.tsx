@@ -13,6 +13,7 @@ import {
 import type { MarketSideCandidate } from './rules';
 import { edgeScannerTickAggregator } from './tick-aggregator';
 import { executeEdgeScannerTrade } from './trade-executor';
+import { playEdgeScannerAlert } from './sound-alerts';
 import type {
     EdgeScannerConfig,
     EdgeScannerLogEntry,
@@ -33,6 +34,40 @@ const getDefaultScanDepthFromDcircles = (): number => {
         return Math.round(dcirclesTicks);
     }
     return DEFAULT_EDGE_SCANNER_CONFIG.scanDepth;
+};
+
+const DAILY_PNL_STORAGE_KEY = 'edge_scanner_daily_pnl_v1';
+
+const getTodayKey = (): string => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
+const loadDailyPnl = (): number => {
+    try {
+        const raw = localStorage.getItem(DAILY_PNL_STORAGE_KEY);
+        if (!raw) return 0;
+        const parsed = JSON.parse(raw);
+        if (parsed?.date !== getTodayKey()) return 0;
+        const val = Number(parsed.pnl);
+        return Number.isFinite(val) ? Number(val.toFixed(2)) : 0;
+    } catch {
+        return 0;
+    }
+};
+
+const saveDailyPnl = (pnl: number) => {
+    try {
+        localStorage.setItem(
+            DAILY_PNL_STORAGE_KEY,
+            JSON.stringify({ date: getTodayKey(), pnl: Number(pnl.toFixed(2)) })
+        );
+    } catch {
+        // ignore storage errors
+    }
 };
 
 const normalizeDigitsList = (val: unknown, fallback: number[]): number[] => {
@@ -89,6 +124,22 @@ const loadSavedConfig = (): EdgeScannerConfig => {
                 typeof parsed.requireNoRedGreenOnEntry === 'boolean'
                     ? parsed.requireNoRedGreenOnEntry
                     : DEFAULT_EDGE_SCANNER_CONFIG.requireNoRedGreenOnEntry,
+            maxStake: Math.max(0.35, Number(parsed.maxStake) || DEFAULT_EDGE_SCANNER_CONFIG.maxStake),
+            confirmTicks: Math.max(
+                1,
+                Math.min(20, Math.round(Number(parsed.confirmTicks) || DEFAULT_EDGE_SCANNER_CONFIG.confirmTicks))
+            ),
+            overRecovery1Barrier: parsed.overRecovery1Barrier === 3 ? 3 : 4,
+            dailyCapEnabled:
+                typeof parsed.dailyCapEnabled === 'boolean'
+                    ? parsed.dailyCapEnabled
+                    : DEFAULT_EDGE_SCANNER_CONFIG.dailyCapEnabled,
+            dailyProfitCap: Math.max(0.5, Number(parsed.dailyProfitCap) || DEFAULT_EDGE_SCANNER_CONFIG.dailyProfitCap),
+            dailyLossCap: Math.max(0.5, Number(parsed.dailyLossCap) || DEFAULT_EDGE_SCANNER_CONFIG.dailyLossCap),
+            soundAlertsEnabled:
+                typeof parsed.soundAlertsEnabled === 'boolean'
+                    ? parsed.soundAlertsEnabled
+                    : DEFAULT_EDGE_SCANNER_CONFIG.soundAlertsEnabled,
         };
     } catch {
         return { ...DEFAULT_EDGE_SCANNER_CONFIG, scanDepth: dcirclesDefaultDepth };
@@ -101,7 +152,7 @@ const formatTime = (): string => {
 };
 
 export type EdgeScannerStopReason = {
-    type: 'take_profit' | 'stop_loss' | 'max_losses' | 'manual';
+    type: 'take_profit' | 'stop_loss' | 'max_losses' | 'daily_cap' | 'manual';
     message: string;
 } | null;
 
@@ -141,6 +192,9 @@ export interface EdgeScannerContextValue {
     bestUnderCandidate: MarketSideCandidate | null;
     stopReason: EdgeScannerStopReason;
     dismissStopReason: () => void;
+    dailyPnl: number;
+    resetDailyPnl: () => void;
+    pendingConfirmInfo: { symbol: string; shortLabel: string; count: number; target: number } | null;
 
     // Session metrics
     sessionProfit: number;
@@ -188,6 +242,13 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const [marketSnapshots, setMarketSnapshots] = useState<Record<string, MarketDigitStats>>({});
 
     const [sessionProfit, setSessionProfit] = useState(0);
+    const [dailyPnl, setDailyPnl] = useState<number>(loadDailyPnl);
+    const [pendingConfirmInfo, setPendingConfirmInfo] = useState<{
+        symbol: string;
+        shortLabel: string;
+        count: number;
+        target: number;
+    } | null>(null);
     const [currentStake, setCurrentStake] = useState(config.baseStake);
     const [consecutiveLosses, setConsecutiveLosses] = useState(0);
     const [tradesCount, setTradesCount] = useState(0);
@@ -204,6 +265,8 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const selectedMarketRef = useRef<string | null>(selectedMarket);
     const activeStrategyRef = useRef<EdgeScannerStrategy>(activeStrategy);
     const sessionProfitRef = useRef<number>(sessionProfit);
+    const dailyPnlRef = useRef<number>(dailyPnl);
+    const qualifyStreakRef = useRef<{ symbol: string | null; count: number }>({ symbol: null, count: 0 });
     const currentStakeRef = useRef<number>(currentStake);
     const consecutiveLossesRef = useRef<number>(consecutiveLosses);
     const isOrderInFlightRef = useRef<boolean>(false);
@@ -220,6 +283,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     selectedMarketRef.current = selectedMarket;
     activeStrategyRef.current = activeStrategy;
     sessionProfitRef.current = sessionProfit;
+    dailyPnlRef.current = dailyPnl;
     currentStakeRef.current = currentStake;
     consecutiveLossesRef.current = consecutiveLosses;
     entryActivatedRef.current = isEntryActivated;
@@ -315,7 +379,16 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             if (reason) {
                 setStopReason({ type: stopType, message: reason });
                 addLog(level, reason);
+                if (configRef.current.soundAlertsEnabled) {
+                    if (stopType === 'take_profit') {
+                        playEdgeScannerAlert('take_profit');
+                    } else if (stopType === 'stop_loss' || stopType === 'max_losses' || stopType === 'daily_cap') {
+                        playEdgeScannerAlert('stop_loss');
+                    }
+                }
             }
+            qualifyStreakRef.current = { symbol: null, count: 0 };
+            setPendingConfirmInfo(null);
         },
         [addLog, clearCooldownTimers, setEntryActivatedSynced, setStateSynced]
     );
@@ -449,7 +522,25 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             return;
         }
 
-        // Pre-trade risk guards: Take Profit, Stop Loss, Max Consecutive Losses
+        // Pre-trade risk guards: Daily Cap (optional), Take Profit, Stop Loss, Max Consecutive Losses
+        if (cfg.dailyCapEnabled) {
+            if (dailyPnlRef.current >= cfg.dailyProfitCap) {
+                stopEngineInternal(
+                    `Daily Profit Cap hit: +$${dailyPnlRef.current.toFixed(2)} (cap $${cfg.dailyProfitCap.toFixed(2)}).`,
+                    'success',
+                    'daily_cap'
+                );
+                return;
+            }
+            if (dailyPnlRef.current <= -cfg.dailyLossCap) {
+                stopEngineInternal(
+                    `Daily Loss Cap hit: -$${Math.abs(dailyPnlRef.current).toFixed(2)} (cap -$${cfg.dailyLossCap.toFixed(2)}).`,
+                    'error',
+                    'daily_cap'
+                );
+                return;
+            }
+        }
         if (sessionProfitRef.current >= cfg.takeProfit) {
             stopEngineInternal(
                 `Target Profit hit: +$${sessionProfitRef.current.toFixed(2)} (target $${cfg.takeProfit.toFixed(2)}).`,
@@ -505,8 +596,12 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         // Acquire execution lock
         isOrderInFlightRef.current = true;
-        const spec = getContractForLossCount(effStrategy, consecutiveLossesRef.current);
-        const stake = Number(Math.max(0.35, currentStakeRef.current).toFixed(2));
+        const spec = getContractForLossCount(effStrategy, consecutiveLossesRef.current, cfg.overRecovery1Barrier);
+        const rawStake = Number(Math.max(0.35, currentStakeRef.current).toFixed(2));
+        const stake = Number(Math.min(rawStake, Math.max(0.35, cfg.maxStake)).toFixed(2));
+        if (stake < rawStake) {
+            addLog('warn', `Stake capped from $${rawStake.toFixed(2)} to Max Stake $${stake.toFixed(2)}.`);
+        }
         const currency = client?.currency || 'USD';
 
         setStateSynced('TRADING');
@@ -529,12 +624,23 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             sessionProfitRef.current = nextProfit;
             setSessionProfit(nextProfit);
 
+            const nextDaily = Number((dailyPnlRef.current + result.profit).toFixed(2));
+            dailyPnlRef.current = nextDaily;
+            setDailyPnl(nextDaily);
+            saveDailyPnl(nextDaily);
+
             setTradesCount(prev => prev + 1);
             if (result.won) {
                 setWinsCount(prev => prev + 1);
                 consecutiveLossesRef.current = 0;
                 setConsecutiveLosses(0);
-                const resetStake = computeNextStake(cfg.baseStake, stake, true, cfg.martingaleMultiplier);
+                const resetStake = computeNextStake(
+                    cfg.baseStake,
+                    stake,
+                    true,
+                    cfg.martingaleMultiplier,
+                    cfg.maxStake
+                );
                 currentStakeRef.current = resetStake;
                 setCurrentStake(resetStake);
                 addLog(
@@ -546,7 +652,13 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 const nextLossCount = consecutiveLossesRef.current + 1;
                 consecutiveLossesRef.current = nextLossCount;
                 setConsecutiveLosses(nextLossCount);
-                const nextStake = computeNextStake(cfg.baseStake, stake, false, cfg.martingaleMultiplier);
+                const nextStake = computeNextStake(
+                    cfg.baseStake,
+                    stake,
+                    false,
+                    cfg.martingaleMultiplier,
+                    cfg.maxStake
+                );
                 currentStakeRef.current = nextStake;
                 setCurrentStake(nextStake);
                 addLog(
@@ -574,6 +686,24 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             setActiveContractLabel(null);
 
             // Re-check post-trade risk limits immediately
+            if (configRef.current.dailyCapEnabled) {
+                if (nextDaily >= configRef.current.dailyProfitCap) {
+                    stopEngineInternal(
+                        `Daily Profit Cap hit: +$${nextDaily.toFixed(2)} (cap $${configRef.current.dailyProfitCap.toFixed(2)}).`,
+                        'success',
+                        'daily_cap'
+                    );
+                    return;
+                }
+                if (nextDaily <= -configRef.current.dailyLossCap) {
+                    stopEngineInternal(
+                        `Daily Loss Cap hit: -$${Math.abs(nextDaily).toFixed(2)} (cap -$${configRef.current.dailyLossCap.toFixed(2)}).`,
+                        'error',
+                        'daily_cap'
+                    );
+                    return;
+                }
+            }
             if (nextProfit >= configRef.current.takeProfit) {
                 stopEngineInternal(
                     `Target Profit hit: +$${nextProfit.toFixed(2)} (target $${configRef.current.takeProfit.toFixed(2)}).`,
@@ -635,6 +765,27 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             if ((curState === 'SCANNING' || curState === 'ROTATING') && !isOrderInFlightRef.current) {
                 const candidate = pickBestQualifyingCandidate(snapshot, null);
                 if (candidate) {
+                    const required = Math.max(1, configRef.current.confirmTicks);
+                    if (updatedSymbol && updatedSymbol !== candidate.stats.symbol && required > 1) {
+                        return;
+                    }
+                    const prevStreak = qualifyStreakRef.current;
+                    const nextCount =
+                        prevStreak.symbol === candidate.stats.symbol ? prevStreak.count + 1 : 1;
+                    qualifyStreakRef.current = { symbol: candidate.stats.symbol, count: nextCount };
+
+                    if (nextCount < required) {
+                        setPendingConfirmInfo({
+                            symbol: candidate.stats.symbol,
+                            shortLabel: candidate.stats.shortLabel,
+                            count: nextCount,
+                            target: required,
+                        });
+                        return;
+                    }
+
+                    qualifyStreakRef.current = { symbol: null, count: 0 };
+                    setPendingConfirmInfo(null);
                     setStrategySynced(candidate.strategy);
                     setMarketSynced(candidate.stats.symbol);
                     setStateSynced('QUALIFIED');
@@ -642,8 +793,14 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                     const modeLabel = candidate.strategy === 'over_1' ? 'Over 1' : 'Under 8';
                     addLog(
                         'success',
-                        `Qualified ${candidate.stats.shortLabel} (${candidate.stats.symbol}) [${modeLabel}]: D${d1}=${candidate.stats.percentages[d1].toFixed(2)}% (${candidate.stats.trends[d1]}), D${d2}=${candidate.stats.percentages[d2].toFixed(2)}% (${candidate.stats.trends[d2]}).`
+                        `Qualified ${candidate.stats.shortLabel} (${candidate.stats.symbol}) [${modeLabel}] after ${required} ticks: D${d1}=${candidate.stats.percentages[d1].toFixed(2)}% (${candidate.stats.trends[d1]}), D${d2}=${candidate.stats.percentages[d2].toFixed(2)}% (${candidate.stats.trends[d2]}).`
                     );
+                    if (configRef.current.soundAlertsEnabled) {
+                        playEdgeScannerAlert('qualified');
+                    }
+                } else {
+                    qualifyStreakRef.current = { symbol: null, count: 0 };
+                    setPendingConfirmInfo(null);
                 }
                 return;
             }
@@ -846,6 +1003,22 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             return;
         }
 
+        // Pre-start Daily Cap guard (only when user turned it ON)
+        if (configRef.current.dailyCapEnabled) {
+            if (dailyPnlRef.current >= configRef.current.dailyProfitCap) {
+                const msg = `Daily Profit Cap already hit today (+$${dailyPnlRef.current.toFixed(2)} / $${configRef.current.dailyProfitCap.toFixed(2)}). Turn off Daily Cap or Reset Daily to trade again.`;
+                setStopReason({ type: 'daily_cap', message: msg });
+                addLog('warn', msg);
+                return;
+            }
+            if (dailyPnlRef.current <= -configRef.current.dailyLossCap) {
+                const msg = `Daily Loss Cap already hit today (-$${Math.abs(dailyPnlRef.current).toFixed(2)} / -$${configRef.current.dailyLossCap.toFixed(2)}). Turn off Daily Cap or Reset Daily to trade again.`;
+                setStopReason({ type: 'daily_cap', message: msg });
+                addLog('error', msg);
+                return;
+            }
+        }
+
         // If starting fresh (IDLE, STOPPED, or not currently paused in an active trade session),
         // reset session counters cleanly so prior P/L doesn't trigger Stop Loss immediately.
         if (
@@ -886,6 +1059,13 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const stopEngine = useCallback(() => {
         stopEngineInternal('EdgeScanner stopped manually. All tick subscriptions cleaned up.', 'info', 'manual');
     }, [stopEngineInternal]);
+
+    const resetDailyPnl = useCallback(() => {
+        dailyPnlRef.current = 0;
+        setDailyPnl(0);
+        saveDailyPnl(0);
+        addLog('info', 'Daily P/L counter reset to $0.00.');
+    }, [addLog]);
 
     const dismissStopReason = useCallback(() => setStopReason(null), []);
 
@@ -987,6 +1167,9 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             bestUnderCandidate: comparison.bestUnder,
             stopReason,
             dismissStopReason,
+            dailyPnl,
+            resetDailyPnl,
+            pendingConfirmInfo,
             sessionProfit,
             currentStake,
             consecutiveLosses,
@@ -1030,6 +1213,9 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             comparison.bestUnder,
             stopReason,
             dismissStopReason,
+            dailyPnl,
+            resetDailyPnl,
+            pendingConfirmInfo,
             sessionProfit,
             currentStake,
             consecutiveLosses,
