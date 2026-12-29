@@ -15,6 +15,21 @@ jest.mock('../EdgeScannerContext', () => ({
 }));
 
 describe('EdgeScannerFloatingButton', () => {
+    beforeAll(() => {
+        if (typeof window.PointerEvent === 'undefined') {
+            class MockPointerEvent extends MouseEvent {
+                public pointerId: number;
+                public pointerType: string;
+                constructor(type: string, props: PointerEventInit = {}) {
+                    super(type, props);
+                    this.pointerId = props.pointerId ?? 1;
+                    this.pointerType = props.pointerType ?? 'mouse';
+                }
+            }
+            (window as any).PointerEvent = MockPointerEvent;
+        }
+    });
+
     beforeEach(() => {
         jest.clearAllMocks();
         localStorage.clear();

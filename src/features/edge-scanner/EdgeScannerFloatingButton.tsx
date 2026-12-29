@@ -163,7 +163,9 @@ export const EdgeScannerFloatingButton: React.FC = () => {
             const drag = dragStateRef.current;
             if (drag.pointerId !== e.pointerId) return;
 
-            const wasMoved = drag.moved;
+            const dx = e.clientX - drag.startX;
+            const dy = e.clientY - drag.startY;
+            const wasMoved = drag.moved || (Number.isFinite(dx) && Number.isFinite(dy) && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX);
             drag.pointerId = null;
             drag.moved = false;
             setIsDragging(false);
