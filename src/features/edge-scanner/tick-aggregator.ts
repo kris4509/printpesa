@@ -1,7 +1,8 @@
 import { getSocketURL } from '@/components/shared';
 import { VOLATILITY_MARKETS } from '@/constants/dcircles-markets';
+import { getDigitDistribution } from '@/utils/digit-statistics';
 import { getMarketPipSize, getPipSize } from '@/utils/market-pip-size';
-import { computeDigitPercentages, computeDigitTrends, extractLastDigit } from './rules';
+import { computeDigitPercentages, computeDigitTrendsFromDigits, extractLastDigit } from './rules';
 import type { MarketDigitStats } from './types';
 
 interface MarketBuffer {
@@ -94,6 +95,7 @@ class EdgeScannerTickAggregator {
                     percentages: emptyPcts,
                     previousPercentages: emptyPcts,
                     trends: emptyTrends,
+                    rankMap: {},
                     updatedAt: 0,
                 },
             });
@@ -304,7 +306,7 @@ class EdgeScannerTickAggregator {
             ws.send(
                 JSON.stringify({
                     ticks_history: symbol,
-                    count: Math.max(this.scanDepth, 150),
+                    count: MAX_BUFFER_SIZE,
                     end: 'latest',
                     subscribe: 1,
                     style: 'ticks',
@@ -434,12 +436,13 @@ class EdgeScannerTickAggregator {
 
     private recomputeStats(buf: MarketBuffer, shiftSnapshot: boolean) {
         const windowDigits = buf.digits.slice(-this.scanDepth);
+        const { rankMap } = getDigitDistribution(windowDigits);
         const currentPercentages = computeDigitPercentages(windowDigits);
         const previousPercentages = shiftSnapshot
             ? buf.stats.percentages
             : buf.previousPercentages ?? currentPercentages;
 
-        const trends = computeDigitTrends(currentPercentages, previousPercentages);
+        const trends = computeDigitTrendsFromDigits(windowDigits);
 
         buf.previousPercentages = previousPercentages;
         buf.stats = {
@@ -453,6 +456,7 @@ class EdgeScannerTickAggregator {
             percentages: currentPercentages,
             previousPercentages,
             trends,
+            rankMap,
             updatedAt: Date.now(),
         };
     }

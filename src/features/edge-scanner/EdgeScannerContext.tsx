@@ -6,31 +6,54 @@ import {
     DEFAULT_EDGE_SCANNER_CONFIG,
     evaluateMarketQualification,
     getContractForLossCount,
+    getEntryDigitsForMode,
     getTargetDigitsForMode,
+    selectBestMarketAndSide,
 } from './rules';
+import type { MarketSideCandidate } from './rules';
 import { edgeScannerTickAggregator } from './tick-aggregator';
 import { executeEdgeScannerTrade } from './trade-executor';
 import type {
     EdgeScannerConfig,
     EdgeScannerLogEntry,
     EdgeScannerState,
+    EdgeScannerStrategy,
     EdgeScannerTradeRecord,
     MarketDigitStats,
     MarketQualificationResult,
 } from './types';
 
-const CONFIG_STORAGE_KEY = 'edge_scanner_config_v1';
+const CONFIG_STORAGE_KEY = 'edge_scanner_config_v2';
 const MAX_LOGS = 80;
 const MAX_TRADES = 50;
 
+const getDefaultScanDepthFromDcircles = (): number => {
+    const dcirclesTicks = Number(localStorage.getItem('dcircles_ticks'));
+    if (Number.isFinite(dcirclesTicks) && dcirclesTicks >= 20 && dcirclesTicks <= 1000) {
+        return Math.round(dcirclesTicks);
+    }
+    return DEFAULT_EDGE_SCANNER_CONFIG.scanDepth;
+};
+
+const normalizeDigitsList = (val: unknown, fallback: number[]): number[] => {
+    if (!Array.isArray(val)) return fallback;
+    const cleaned = Array.from(
+        new Set(val.map(n => Number(n)).filter(n => Number.isInteger(n) && n >= 0 && n <= 9))
+    ).sort((a, b) => a - b);
+    return cleaned.length > 0 ? cleaned : fallback;
+};
+
 const loadSavedConfig = (): EdgeScannerConfig => {
+    const dcirclesDefaultDepth = getDefaultScanDepthFromDcircles();
     try {
         const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
-        if (!raw) return DEFAULT_EDGE_SCANNER_CONFIG;
+        if (!raw) {
+            return { ...DEFAULT_EDGE_SCANNER_CONFIG, scanDepth: dcirclesDefaultDepth };
+        }
         const parsed = JSON.parse(raw);
         return {
-            mode: parsed.mode === 'under_8' ? 'under_8' : 'over_1',
-            scanDepth: Math.max(20, Math.min(1000, Number(parsed.scanDepth) || DEFAULT_EDGE_SCANNER_CONFIG.scanDepth)),
+            mode: parsed.mode === 'under_8' ? 'under_8' : parsed.mode === 'auto' ? 'auto' : 'over_1',
+            scanDepth: Math.max(20, Math.min(1000, Number(parsed.scanDepth) || dcirclesDefaultDepth)),
             baseStake: Math.max(0.35, Number(parsed.baseStake) || DEFAULT_EDGE_SCANNER_CONFIG.baseStake),
             takeProfit: Math.max(0.1, Number(parsed.takeProfit) || DEFAULT_EDGE_SCANNER_CONFIG.takeProfit),
             stopLoss: Math.max(0.1, Number(parsed.stopLoss) || DEFAULT_EDGE_SCANNER_CONFIG.stopLoss),
@@ -50,9 +73,25 @@ const loadSavedConfig = (): EdgeScannerConfig => {
                 typeof parsed.resetStakeOnRotate === 'boolean'
                     ? parsed.resetStakeOnRotate
                     : DEFAULT_EDGE_SCANNER_CONFIG.resetStakeOnRotate,
+            overEntryDigits: normalizeDigitsList(
+                parsed.overEntryDigits,
+                DEFAULT_EDGE_SCANNER_CONFIG.overEntryDigits
+            ),
+            underEntryDigits: normalizeDigitsList(
+                parsed.underEntryDigits,
+                DEFAULT_EDGE_SCANNER_CONFIG.underEntryDigits
+            ),
+            requireEntryTrigger:
+                typeof parsed.requireEntryTrigger === 'boolean'
+                    ? parsed.requireEntryTrigger
+                    : DEFAULT_EDGE_SCANNER_CONFIG.requireEntryTrigger,
+            requireNoRedGreenOnEntry:
+                typeof parsed.requireNoRedGreenOnEntry === 'boolean'
+                    ? parsed.requireNoRedGreenOnEntry
+                    : DEFAULT_EDGE_SCANNER_CONFIG.requireNoRedGreenOnEntry,
         };
     } catch {
-        return DEFAULT_EDGE_SCANNER_CONFIG;
+        return { ...DEFAULT_EDGE_SCANNER_CONFIG, scanDepth: dcirclesDefaultDepth };
     }
 };
 
@@ -90,6 +129,11 @@ export interface EdgeScannerContextValue {
     activeMarketStats: MarketDigitStats | null;
     activeQualification: MarketQualificationResult | null;
     qualifiedMarketsCount: number;
+    activeEntryDigits: number[];
+    isEntryActivated: boolean;
+    activeStrategy: EdgeScannerStrategy;
+    bestOverCandidate: MarketSideCandidate | null;
+    bestUnderCandidate: MarketSideCandidate | null;
 
     // Session metrics
     sessionProfit: number;
@@ -105,6 +149,7 @@ export interface EdgeScannerContextValue {
     startScanning: () => void;
     toggleAutoTrade: () => void;
     stopEngine: () => void;
+    resetSession: () => void;
     clearLogs: () => void;
 }
 
@@ -126,8 +171,12 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const [cooldownRemaining, setCooldownRemaining] = useState(0);
 
     const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
+    const [activeStrategy, setActiveStrategy] = useState<EdgeScannerStrategy>(
+        config.mode === 'under_8' ? 'under_8' : 'over_1'
+    );
     const [activeContractId, setActiveContractId] = useState<number | null>(null);
     const [activeContractLabel, setActiveContractLabel] = useState<string | null>(null);
+    const [isEntryActivated, setIsEntryActivated] = useState(false);
     const [marketSnapshots, setMarketSnapshots] = useState<Record<string, MarketDigitStats>>({});
 
     const [sessionProfit, setSessionProfit] = useState(0);
@@ -145,10 +194,12 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const isPausedRef = useRef<boolean>(isPaused);
     const isAutoTradingRef = useRef<boolean>(isAutoTrading);
     const selectedMarketRef = useRef<string | null>(selectedMarket);
+    const activeStrategyRef = useRef<EdgeScannerStrategy>(activeStrategy);
     const sessionProfitRef = useRef<number>(sessionProfit);
     const currentStakeRef = useRef<number>(currentStake);
     const consecutiveLossesRef = useRef<number>(consecutiveLosses);
     const isOrderInFlightRef = useRef<boolean>(false);
+    const entryActivatedRef = useRef<boolean>(isEntryActivated);
     const cooldownTimerRef = useRef<number | null>(null);
     const cooldownIntervalRef = useRef<number | null>(null);
     const recentlyDroppedMarketsRef = useRef<Map<string, number>>(new Map());
@@ -159,9 +210,47 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     isPausedRef.current = isPaused;
     isAutoTradingRef.current = isAutoTrading;
     selectedMarketRef.current = selectedMarket;
+    activeStrategyRef.current = activeStrategy;
     sessionProfitRef.current = sessionProfit;
     currentStakeRef.current = currentStake;
     consecutiveLossesRef.current = consecutiveLosses;
+    entryActivatedRef.current = isEntryActivated;
+
+    const setEntryActivatedSynced = useCallback((val: boolean) => {
+        entryActivatedRef.current = val;
+        setIsEntryActivated(val);
+    }, []);
+
+    const setStrategySynced = useCallback((strategy: EdgeScannerStrategy) => {
+        if (activeStrategyRef.current !== strategy) {
+            setEntryActivatedSynced(false);
+        }
+        activeStrategyRef.current = strategy;
+        setActiveStrategy(strategy);
+    }, [setEntryActivatedSynced]);
+
+    const getEffectiveStrategy = useCallback(
+        (cfg: EdgeScannerConfig = configRef.current): EdgeScannerStrategy => {
+            if (cfg.mode === 'over_1' || cfg.mode === 'under_8') return cfg.mode;
+            return activeStrategyRef.current;
+        },
+        []
+    );
+
+    const getQualificationOptions = useCallback(
+        (cfg: EdgeScannerConfig = configRef.current, strategy?: EdgeScannerStrategy) => {
+            const effStrategy = strategy ?? getEffectiveStrategy(cfg);
+            return {
+                entryDigits: getEntryDigitsForMode({
+                    mode: effStrategy,
+                    overEntryDigits: cfg.overEntryDigits,
+                    underEntryDigits: cfg.underEntryDigits,
+                }),
+                requireNoRedGreenOnEntry: cfg.requireNoRedGreenOnEntry,
+            };
+        },
+        [getEffectiveStrategy]
+    );
 
     const addLog = useCallback((level: EdgeScannerLogEntry['level'], message: string) => {
         const entry: EdgeScannerLogEntry = {
@@ -191,9 +280,12 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }, []);
 
     const setMarketSynced = useCallback((symbol: string | null) => {
+        if (selectedMarketRef.current !== symbol) {
+            setEntryActivatedSynced(false);
+        }
         selectedMarketRef.current = symbol;
         setSelectedMarket(symbol);
-    }, []);
+    }, [setEntryActivatedSynced]);
 
     const stopEngineInternal = useCallback(
         (reason?: string, level: EdgeScannerLogEntry['level'] = 'info') => {
@@ -204,6 +296,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             setIsPaused(false);
             setActiveContractId(null);
             setActiveContractLabel(null);
+            setEntryActivatedSynced(false);
             setStateSynced('STOPPED');
             edgeScannerTickAggregator.stop();
 
@@ -211,37 +304,25 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 addLog(level, reason);
             }
         },
-        [addLog, clearCooldownTimers, setStateSynced]
+        [addLog, clearCooldownTimers, setEntryActivatedSynced, setStateSynced]
     );
 
     /**
      * Find the best qualifying Volatility market from the latest snapshot.
      * Deprioritizes markets dropped within the last 15s so rotation moves cleanly.
      */
-    const pickBestQualifyingMarket = useCallback(
-        (snapshot: Record<string, MarketDigitStats>, excludeSymbol?: string | null): MarketDigitStats | null => {
-            const mode = configRef.current.mode;
+    const pickBestQualifyingCandidate = useCallback(
+        (snapshot: Record<string, MarketDigitStats>, excludeSymbol?: string | null): MarketSideCandidate | null => {
             const now = Date.now();
-            const candidates: Array<{ stats: MarketDigitStats; score: number; penalized: boolean }> = [];
-
-            Object.values(snapshot).forEach(stats => {
-                if (excludeSymbol && stats.symbol === excludeSymbol) return;
-                const evalResult = evaluateMarketQualification(stats, mode);
-                if (!evalResult.qualified) return;
-
-                const droppedAt = recentlyDroppedMarketsRef.current.get(stats.symbol) ?? 0;
-                const penalized = now - droppedAt < 15000;
-                candidates.push({ stats, score: evalResult.score, penalized });
+            const penalizedSymbols = new Set<string>();
+            recentlyDroppedMarketsRef.current.forEach((droppedAt, sym) => {
+                if (now - droppedAt < 15000) penalizedSymbols.add(sym);
             });
-
-            if (candidates.length === 0) return null;
-
-            candidates.sort((a, b) => {
-                if (a.penalized !== b.penalized) return a.penalized ? 1 : -1;
-                return a.score - b.score;
+            const { best } = selectBestMarketAndSide(snapshot, configRef.current, {
+                excludeSymbol,
+                penalizedSymbols,
             });
-
-            return candidates[0].stats;
+            return best;
         },
         []
     );
@@ -273,8 +354,14 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 if (stateRef.current !== 'COOLDOWN') return;
 
                 const currentSym = selectedMarketRef.current;
+                const effStrategy = getEffectiveStrategy(configRef.current);
                 const latestStats = currentSym ? edgeScannerTickAggregator.getMarketStats(currentSym) : null;
-                const check = evaluateMarketQualification(latestStats, configRef.current.mode);
+                const check = evaluateMarketQualification(
+                    latestStats,
+                    effStrategy,
+                    15,
+                    getQualificationOptions(configRef.current, effStrategy)
+                );
 
                 if (currentSym && check.qualified) {
                     addLog('success', `${currentSym} recovered after cooldown. Resuming QUALIFIED state.`);
@@ -308,11 +395,16 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 }
 
                 const nextSnapshot = edgeScannerTickAggregator.getSnapshot();
-                const nextMarket = pickBestQualifyingMarket(nextSnapshot, currentSym);
-                if (nextMarket) {
-                    setMarketSynced(nextMarket.symbol);
+                const nextCandidate = pickBestQualifyingCandidate(nextSnapshot, currentSym);
+                if (nextCandidate) {
+                    setStrategySynced(nextCandidate.strategy);
+                    setMarketSynced(nextCandidate.stats.symbol);
                     setStateSynced('QUALIFIED');
-                    addLog('success', `Locked onto ${nextMarket.shortLabel} (${nextMarket.symbol}).`);
+                    const modeLabel = nextCandidate.strategy === 'over_1' ? 'Over 1' : 'Under 8';
+                    addLog(
+                        'success',
+                        `Locked onto ${nextCandidate.stats.shortLabel} (${nextCandidate.stats.symbol}) [${modeLabel}].`
+                    );
                 } else {
                     setMarketSynced(null);
                     setStateSynced('SCANNING');
@@ -320,7 +412,16 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 }
             }, seconds * 1000);
         },
-        [addLog, clearCooldownTimers, pickBestQualifyingMarket, setMarketSynced, setStateSynced]
+        [
+            addLog,
+            clearCooldownTimers,
+            getEffectiveStrategy,
+            getQualificationOptions,
+            pickBestQualifyingCandidate,
+            setMarketSynced,
+            setStateSynced,
+            setStrategySynced,
+        ]
     );
 
     const evaluateAndMaybeTrade = useCallback(async () => {
@@ -368,16 +469,27 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
 
         // Re-evaluate active market tick snapshot immediately before placing trade
+        const effStrategy = getEffectiveStrategy(cfg);
         const latestStats = edgeScannerTickAggregator.getMarketStats(symbol);
-        const qualification = evaluateMarketQualification(latestStats, cfg.mode);
+        const qualification = evaluateMarketQualification(
+            latestStats,
+            effStrategy,
+            15,
+            getQualificationOptions(cfg, effStrategy)
+        );
         if (!qualification.qualified) {
             enterCooldown(symbol, qualification.reasons);
             return;
         }
 
+        // V2.1 Entry Point Latch check: wait for last digit to hit an entry digit first
+        if (cfg.requireEntryTrigger && !entryActivatedRef.current) {
+            return;
+        }
+
         // Acquire execution lock
         isOrderInFlightRef.current = true;
-        const spec = getContractForLossCount(cfg.mode, consecutiveLossesRef.current);
+        const spec = getContractForLossCount(effStrategy, consecutiveLossesRef.current);
         const stake = Number(Math.max(0.35, currentStakeRef.current).toFixed(2));
         const currency = client?.currency || 'USD';
 
@@ -490,7 +602,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         } finally {
             isOrderInFlightRef.current = false;
         }
-    }, [addLog, client, enterCooldown, setStateSynced, stopEngineInternal]);
+    }, [addLog, client, enterCooldown, getEffectiveStrategy, getQualificationOptions, setStateSynced, stopEngineInternal]);
 
     // Subscribe to the single shared tick aggregator
     useEffect(() => {
@@ -502,14 +614,16 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
             // If we are scanning or rotating with no market locked, try to pick a qualifying market
             if ((curState === 'SCANNING' || curState === 'ROTATING') && !isOrderInFlightRef.current) {
-                const candidate = pickBestQualifyingMarket(snapshot, null);
+                const candidate = pickBestQualifyingCandidate(snapshot, null);
                 if (candidate) {
-                    setMarketSynced(candidate.symbol);
+                    setStrategySynced(candidate.strategy);
+                    setMarketSynced(candidate.stats.symbol);
                     setStateSynced('QUALIFIED');
-                    const [d1, d2] = getTargetDigitsForMode(configRef.current.mode);
+                    const [d1, d2] = getTargetDigitsForMode(candidate.strategy);
+                    const modeLabel = candidate.strategy === 'over_1' ? 'Over 1' : 'Under 8';
                     addLog(
                         'success',
-                        `Qualified ${candidate.shortLabel} (${candidate.symbol}): D${d1}=${candidate.percentages[d1].toFixed(1)}% (${candidate.trends[d1]}), D${d2}=${candidate.percentages[d2].toFixed(1)}% (${candidate.trends[d2]}).`
+                        `Qualified ${candidate.stats.shortLabel} (${candidate.stats.symbol}) [${modeLabel}]: D${d1}=${candidate.stats.percentages[d1].toFixed(2)}% (${candidate.stats.trends[d1]}), D${d2}=${candidate.stats.percentages[d2].toFixed(2)}% (${candidate.stats.trends[d2]}).`
                     );
                 }
                 return;
@@ -518,13 +632,38 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             // Watchdog check on every tick for the active market when NOT mid-flight
             if (curState === 'QUALIFIED' && updatedSymbol && updatedSymbol === selectedMarketRef.current) {
                 const activeStats = snapshot[updatedSymbol];
-                const qual = evaluateMarketQualification(activeStats, configRef.current.mode);
+                const cfg = configRef.current;
+                const effStrategy = getEffectiveStrategy(cfg);
+                const qual = evaluateMarketQualification(
+                    activeStats,
+                    effStrategy,
+                    15,
+                    getQualificationOptions(cfg, effStrategy)
+                );
 
                 if (!qual.qualified) {
                     if (!isOrderInFlightRef.current) {
                         enterCooldown(updatedSymbol, qual.reasons);
                     }
                     return;
+                }
+
+                // V2.1 Entry Point Latch: arm once lastDigit hits a configured entry digit
+                if (cfg.requireEntryTrigger && !entryActivatedRef.current) {
+                    const entryDigits = getEntryDigitsForMode({
+                        mode: effStrategy,
+                        overEntryDigits: cfg.overEntryDigits,
+                        underEntryDigits: cfg.underEntryDigits,
+                    });
+                    if (activeStats.lastDigit !== null && entryDigits.includes(activeStats.lastDigit)) {
+                        setEntryActivatedSynced(true);
+                        addLog(
+                            'success',
+                            `Entry point D${activeStats.lastDigit} hit on ${activeStats.shortLabel} [${effStrategy === 'over_1' ? 'Over 1' : 'Under 8'}] (no red/green bar). Entry ARMED.`
+                        );
+                    } else {
+                        return;
+                    }
                 }
 
                 // Trigger next trade if auto-trading and not paused
@@ -543,7 +682,18 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             unsubTicks();
             unsubConn();
         };
-    }, [addLog, enterCooldown, evaluateAndMaybeTrade, pickBestQualifyingMarket, setMarketSynced, setStateSynced]);
+    }, [
+        addLog,
+        enterCooldown,
+        evaluateAndMaybeTrade,
+        getEffectiveStrategy,
+        getQualificationOptions,
+        pickBestQualifyingCandidate,
+        setEntryActivatedSynced,
+        setMarketSynced,
+        setStateSynced,
+        setStrategySynced,
+    ]);
 
     // Cleanup on provider unmount
     useEffect(() => {
@@ -573,23 +723,46 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 }
 
                 if (patch.mode !== undefined && patch.mode !== prev.mode) {
-                    const targetLabel = next.mode === 'over_1' ? 'Over 1 (D0 & D1)' : 'Under 8 (D8 & D9)';
+                    setEntryActivatedSynced(false);
+                    if (next.mode === 'over_1' || next.mode === 'under_8') {
+                        setStrategySynced(next.mode);
+                    }
+                    const targetLabel =
+                        next.mode === 'auto'
+                            ? 'Auto (Best of Over 1 vs Under 8)'
+                            : next.mode === 'over_1'
+                            ? 'Over 1 (D0 & D1)'
+                            : 'Under 8 (D8 & D9)';
                     addLog('info', `Mode switched to ${targetLabel}. Re-evaluating markets...`);
                     if (stateRef.current !== 'IDLE' && stateRef.current !== 'STOPPED' && !isOrderInFlightRef.current) {
                         clearCooldownTimers();
                         const currentSym = selectedMarketRef.current;
+                        const effStrategy = next.mode === 'auto' ? activeStrategyRef.current : next.mode;
                         const stats = currentSym ? edgeScannerTickAggregator.getMarketStats(currentSym) : null;
-                        if (!evaluateMarketQualification(stats, next.mode).qualified) {
+                        if (
+                            !evaluateMarketQualification(
+                                stats,
+                                effStrategy,
+                                15,
+                                getQualificationOptions(next, effStrategy)
+                            ).qualified
+                        ) {
                             setMarketSynced(null);
                             setStateSynced('SCANNING');
                         }
                     }
+                } else if (
+                    patch.overEntryDigits !== undefined ||
+                    patch.underEntryDigits !== undefined ||
+                    patch.requireEntryTrigger !== undefined
+                ) {
+                    setEntryActivatedSynced(false);
                 }
 
                 return next;
             });
         },
-        [addLog, clearCooldownTimers, setMarketSynced, setStateSynced]
+        [addLog, clearCooldownTimers, getQualificationOptions, setEntryActivatedSynced, setMarketSynced, setStateSynced, setStrategySynced]
     );
 
     const startScanning = useCallback(() => {
@@ -601,13 +774,37 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         // Immediately check if any already-buffered market qualifies
         const existing = edgeScannerTickAggregator.getSnapshot();
-        const candidate = pickBestQualifyingMarket(existing, null);
+        const candidate = pickBestQualifyingCandidate(existing, null);
         if (candidate) {
-            setMarketSynced(candidate.symbol);
+            setStrategySynced(candidate.strategy);
+            setMarketSynced(candidate.stats.symbol);
             setStateSynced('QUALIFIED');
-            addLog('success', `Qualified ${candidate.shortLabel} (${candidate.symbol}) from live buffer.`);
+            const modeLabel = candidate.strategy === 'over_1' ? 'Over 1' : 'Under 8';
+            addLog(
+                'success',
+                `Qualified ${candidate.stats.shortLabel} (${candidate.stats.symbol}) [${modeLabel}] from live buffer.`
+            );
         }
-    }, [addLog, clearCooldownTimers, pickBestQualifyingMarket, setMarketSynced, setStateSynced]);
+    }, [addLog, clearCooldownTimers, pickBestQualifyingCandidate, setMarketSynced, setStateSynced, setStrategySynced]);
+
+    const resetSession = useCallback(() => {
+        if (isOrderInFlightRef.current) {
+            addLog('warn', 'Cannot reset session while a contract is currently open.');
+            return;
+        }
+        sessionProfitRef.current = 0;
+        consecutiveLossesRef.current = 0;
+        currentStakeRef.current = configRef.current.baseStake;
+        setSessionProfit(0);
+        setConsecutiveLosses(0);
+        setCurrentStake(configRef.current.baseStake);
+        setTradesCount(0);
+        setWinsCount(0);
+        setLossesCount(0);
+        setRecentTrades([]);
+        setEntryActivatedSynced(false);
+        addLog('info', 'Session reset (P/L: $0.00, W/L: 0/0, Stake reset to base).');
+    }, [addLog, setEntryActivatedSynced]);
 
     const toggleAutoTrade = useCallback(() => {
         // If auto-trading is running and not paused -> pause it
@@ -624,8 +821,13 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             return;
         }
 
-        // If starting from IDLE/STOPPED, reset session counters cleanly
-        if (stateRef.current === 'IDLE' || stateRef.current === 'STOPPED') {
+        // If starting fresh (IDLE, STOPPED, or not currently paused in an active trade session),
+        // reset session counters cleanly so prior P/L doesn't trigger Stop Loss immediately.
+        if (
+            stateRef.current === 'IDLE' ||
+            stateRef.current === 'STOPPED' ||
+            (!isAutoTradingRef.current && !isPausedRef.current)
+        ) {
             sessionProfitRef.current = 0;
             consecutiveLossesRef.current = 0;
             currentStakeRef.current = configRef.current.baseStake;
@@ -636,6 +838,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             setWinsCount(0);
             setLossesCount(0);
             setRecentTrades([]);
+            setEntryActivatedSynced(false);
         }
 
         isAutoTradingRef.current = true;
@@ -652,7 +855,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                 void evaluateAndMaybeTrade();
             }
         }
-    }, [addLog, client, evaluateAndMaybeTrade, startScanning]);
+    }, [addLog, client, evaluateAndMaybeTrade, setEntryActivatedSynced, startScanning]);
 
     const stopEngine = useCallback(() => {
         stopEngineInternal('EdgeScanner stopped. All tick subscriptions cleaned up.', 'info');
@@ -664,15 +867,67 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const toggleModal = useCallback(() => setIsModalOpen(prev => !prev), []);
     const resetButtonPosition = useCallback(() => setPositionResetSignal(n => n + 1), []);
 
+    const effectiveStrategy: EdgeScannerStrategy =
+        config.mode === 'over_1' || config.mode === 'under_8' ? config.mode : activeStrategy;
+    const activeEntryDigits = useMemo(
+        () =>
+            getEntryDigitsForMode({
+                mode: effectiveStrategy,
+                overEntryDigits: config.overEntryDigits,
+                underEntryDigits: config.underEntryDigits,
+            }),
+        [config.overEntryDigits, config.underEntryDigits, effectiveStrategy]
+    );
     const activeMarketStats = selectedMarket ? marketSnapshots[selectedMarket] ?? null : null;
     const activeQualification = useMemo(
-        () => (activeMarketStats ? evaluateMarketQualification(activeMarketStats, config.mode) : null),
-        [activeMarketStats, config.mode]
+        () =>
+            activeMarketStats
+                ? evaluateMarketQualification(activeMarketStats, effectiveStrategy, 15, {
+                      entryDigits: activeEntryDigits,
+                      requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+                  })
+                : null,
+        [activeEntryDigits, activeMarketStats, config.requireNoRedGreenOnEntry, effectiveStrategy]
+    );
+
+    const comparison = useMemo(
+        () =>
+            selectBestMarketAndSide(marketSnapshots, {
+                mode: 'auto',
+                overEntryDigits: config.overEntryDigits,
+                underEntryDigits: config.underEntryDigits,
+                requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+            }),
+        [config.overEntryDigits, config.requireNoRedGreenOnEntry, config.underEntryDigits, marketSnapshots]
     );
 
     const qualifiedMarketsCount = useMemo(() => {
-        return Object.values(marketSnapshots).filter(s => evaluateMarketQualification(s, config.mode).qualified).length;
-    }, [marketSnapshots, config.mode]);
+        return Object.values(marketSnapshots).filter(s => {
+            if (config.mode === 'auto') {
+                return (
+                    evaluateMarketQualification(s, 'over_1', 15, {
+                        entryDigits: config.overEntryDigits,
+                        requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+                    }).qualified ||
+                    evaluateMarketQualification(s, 'under_8', 15, {
+                        entryDigits: config.underEntryDigits,
+                        requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+                    }).qualified
+                );
+            }
+            return evaluateMarketQualification(s, config.mode, 15, {
+                entryDigits: activeEntryDigits,
+                requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+            }).qualified;
+        }).length;
+    }, [
+        activeEntryDigits,
+        config.mode,
+        config.overEntryDigits,
+        config.requireNoRedGreenOnEntry,
+        config.underEntryDigits,
+        marketSnapshots,
+    ]);
 
     const value = useMemo<EdgeScannerContextValue>(
         () => ({
@@ -697,6 +952,11 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             activeMarketStats,
             activeQualification,
             qualifiedMarketsCount,
+            activeEntryDigits,
+            isEntryActivated,
+            activeStrategy: effectiveStrategy,
+            bestOverCandidate: comparison.bestOver,
+            bestUnderCandidate: comparison.bestUnder,
             sessionProfit,
             currentStake,
             consecutiveLosses,
@@ -708,6 +968,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             startScanning,
             toggleAutoTrade,
             stopEngine,
+            resetSession,
             clearLogs,
         }),
         [
@@ -732,6 +993,11 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             activeMarketStats,
             activeQualification,
             qualifiedMarketsCount,
+            activeEntryDigits,
+            isEntryActivated,
+            effectiveStrategy,
+            comparison.bestOver,
+            comparison.bestUnder,
             sessionProfit,
             currentStake,
             consecutiveLosses,
@@ -743,6 +1009,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             startScanning,
             toggleAutoTrade,
             stopEngine,
+            resetSession,
             clearLogs,
         ]
     );

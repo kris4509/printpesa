@@ -1,4 +1,7 @@
-export type EdgeScannerMode = 'over_1' | 'under_8';
+import type { TDigitDistributionRank } from '@/utils/digit-statistics';
+
+export type EdgeScannerStrategy = 'over_1' | 'under_8';
+export type EdgeScannerMode = EdgeScannerStrategy | 'auto';
 
 export type EdgeScannerState =
     | 'IDLE'
@@ -22,6 +25,13 @@ export interface EdgeScannerConfig {
     cooldownSeconds: number;
     maxConsecutiveLosses: number;
     resetStakeOnRotate: boolean;
+    /** Entry point digits (0-9) that trigger trade start (V2.1 EntryPointActivated latch) */
+    overEntryDigits: number[];
+    underEntryDigits: number[];
+    /** Require last digit to hit an entry digit before starting trades on a market */
+    requireEntryTrigger: boolean;
+    /** Require entry digit(s) to NOT be highest (green) or lowest (red) bar */
+    requireNoRedGreenOnEntry: boolean;
 }
 
 export interface MarketDigitStats {
@@ -38,6 +48,8 @@ export interface MarketDigitStats {
     previousPercentages: number[];
     /** Trend direction per digit (0..9) */
     trends: DigitTrend[];
+    /** Rank per digit matching Dcircles/Deriv ('highest' = green bar, 'lowest' = red bar) */
+    rankMap: Record<number, TDigitDistributionRank>;
     updatedAt: number;
 }
 

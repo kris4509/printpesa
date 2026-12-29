@@ -1,7 +1,9 @@
+import { getDigitDistribution, getDigitTrends } from '@/utils/digit-statistics';
 import type {
     DigitTrend,
     EdgeScannerConfig,
     EdgeScannerMode,
+    EdgeScannerStrategy,
     MarketDigitStats,
     MarketQualificationResult,
     TradeContractSpec,
@@ -9,7 +11,7 @@ import type {
 
 export const DEFAULT_EDGE_SCANNER_CONFIG: EdgeScannerConfig = {
     mode: 'over_1',
-    scanDepth: 100,
+    scanDepth: 1000,
     baseStake: 1,
     takeProfit: 3,
     stopLoss: 6,
@@ -17,44 +19,175 @@ export const DEFAULT_EDGE_SCANNER_CONFIG: EdgeScannerConfig = {
     cooldownSeconds: 5,
     maxConsecutiveLosses: 3,
     resetStakeOnRotate: true,
+    overEntryDigits: [5, 6],
+    underEntryDigits: [4, 7, 9],
+    requireEntryTrigger: true,
+    requireNoRedGreenOnEntry: true,
+};
+
+export const getEntryDigitsForMode = (
+    config: Pick<EdgeScannerConfig, 'mode' | 'overEntryDigits' | 'underEntryDigits'>
+): number[] => {
+    const raw = config.mode === 'over_1' ? config.overEntryDigits : config.underEntryDigits;
+    return Array.from(new Set(raw.filter(d => Number.isInteger(d) && d >= 0 && d <= 9))).sort((a, b) => a - b);
+};
+
+/**
+ * Evaluate whether the configured entry digits avoid green ('highest')
+ * and red ('lowest') bars from Dcircles/Deriv digit distribution.
+ */
+export const evaluateEntryBarSafety = (
+    stats: MarketDigitStats | null | undefined,
+    entryDigits: readonly number[]
+): { safe: boolean; blocked: Array<{ digit: number; rank: 'highest' | 'lowest' }> } => {
+    if (!stats || !stats.rankMap || entryDigits.length === 0) {
+        return { safe: true, blocked: [] };
+    }
+
+    const blocked: Array<{ digit: number; rank: 'highest' | 'lowest' }> = [];
+    for (const digit of entryDigits) {
+        const rank = stats.rankMap[digit];
+        if (rank === 'highest' || rank === 'lowest') {
+            blocked.push({ digit, rank });
+        }
+    }
+
+    return {
+        safe: blocked.length === 0,
+        blocked,
+    };
 };
 
 export const TREND_EPSILON = 0.005;
 
 export const getTargetDigitsForMode = (mode: EdgeScannerMode): [number, number] => {
-    return mode === 'over_1' ? [0, 1] : [8, 9];
+    return mode === 'under_8' ? [8, 9] : [0, 1];
 };
 
 export const getModeDisplayName = (mode: EdgeScannerMode): string => {
+    if (mode === 'auto') return 'Auto (Best of Over 1 / Under 8)';
     return mode === 'over_1'
         ? 'Over 1 (Over Destroyer V2.1 logic)'
         : 'Under 8 (Under Destroyer V2.1 logic)';
 };
 
 export const getModeShortLabel = (mode: EdgeScannerMode): string => {
+    if (mode === 'auto') return 'Auto';
     return mode === 'over_1' ? 'Over 1' : 'Under 8';
 };
 
+export interface MarketSideCandidate {
+    stats: MarketDigitStats;
+    strategy: EdgeScannerStrategy;
+    qualification: MarketQualificationResult;
+    /** Lower is better: target digit % sum minus bonus for actively decreasing digits */
+    stabilityScore: number;
+}
+
 /**
- * Compute digit percentages (0..9) from a rolling array of digits.
+ * Evaluate and rank the best qualifying market + strategy side.
+ * - If mode is 'over_1' or 'under_8', only considers that side.
+ * - If mode is 'auto', compares both 'over_1' and 'under_8' across all markets.
+ */
+export const selectBestMarketAndSide = (
+    snapshot: Record<string, MarketDigitStats>,
+    config: Pick<
+        EdgeScannerConfig,
+        'mode' | 'overEntryDigits' | 'underEntryDigits' | 'requireNoRedGreenOnEntry'
+    >,
+    options?: {
+        excludeSymbol?: string | null;
+        penalizedSymbols?: Set<string>;
+        minTicks?: number;
+    }
+): {
+    best: MarketSideCandidate | null;
+    bestOver: MarketSideCandidate | null;
+    bestUnder: MarketSideCandidate | null;
+} => {
+    const minTicks = options?.minTicks ?? 15;
+    const strategies: EdgeScannerStrategy[] =
+        config.mode === 'auto' ? ['over_1', 'under_8'] : [config.mode];
+
+    const scoreCandidate = (
+        stats: MarketDigitStats,
+        strategy: EdgeScannerStrategy
+    ): MarketSideCandidate | null => {
+        const entryDigits = getEntryDigitsForMode({
+            mode: strategy,
+            overEntryDigits: config.overEntryDigits,
+            underEntryDigits: config.underEntryDigits,
+        });
+        const qualification = evaluateMarketQualification(stats, strategy, minTicks, {
+            entryDigits,
+            requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+        });
+        if (!qualification.qualified) return null;
+
+        // Stability bonus: favor digits actively decreasing rather than sitting flat near 10%
+        let decreasingCount = 0;
+        for (const d of qualification.targetDigits) {
+            if (stats.trends[d] === 'decreasing') decreasingCount += 1;
+        }
+        const stabilityScore = Number((qualification.score - decreasingCount * 0.5).toFixed(2));
+        return { stats, strategy, qualification, stabilityScore };
+    };
+
+    const pickTop = (candidates: MarketSideCandidate[]): MarketSideCandidate | null => {
+        if (candidates.length === 0) return null;
+        candidates.sort((a, b) => {
+            const aPen = options?.penalizedSymbols?.has(a.stats.symbol) ?? false;
+            const bPen = options?.penalizedSymbols?.has(b.stats.symbol) ?? false;
+            if (aPen !== bPen) return aPen ? 1 : -1;
+            return a.stabilityScore - b.stabilityScore;
+        });
+        return candidates[0];
+    };
+
+    const overCandidates: MarketSideCandidate[] = [];
+    const underCandidates: MarketSideCandidate[] = [];
+
+    Object.values(snapshot).forEach(stats => {
+        if (options?.excludeSymbol && stats.symbol === options.excludeSymbol) return;
+        if (strategies.includes('over_1')) {
+            const c = scoreCandidate(stats, 'over_1');
+            if (c) overCandidates.push(c);
+        }
+        if (strategies.includes('under_8')) {
+            const c = scoreCandidate(stats, 'under_8');
+            if (c) underCandidates.push(c);
+        }
+    });
+
+    const bestOver = pickTop(overCandidates);
+    const bestUnder = pickTop(underCandidates);
+    const best = pickTop([...overCandidates, ...underCandidates]);
+
+    return { best, bestOver, bestUnder };
+};
+
+/**
+ * Compute digit percentages (0..9) using the exact same helper
+ * as Dcircles / Mini Dcircles (2-decimal SmartChart precision).
  */
 export const computeDigitPercentages = (digits: readonly number[]): number[] => {
-    const counts = new Array<number>(10).fill(0);
-    let total = 0;
-
-    for (let i = 0; i < digits.length; i += 1) {
-        const d = digits[i];
-        if (Number.isInteger(d) && d >= 0 && d <= 9) {
-            counts[d] += 1;
-            total += 1;
-        }
-    }
-
-    if (total === 0) {
+    if (!digits.length) {
         return new Array<number>(10).fill(0);
     }
+    const { percentages } = getDigitDistribution(digits);
+    return percentages.map(pct => Number(pct));
+};
 
-    return counts.map(count => Number(((count / total) * 100).toFixed(2)));
+/**
+ * Compute trend directions using the same helper as Dcircles / Mini Dcircles,
+ * mapped to EdgeScanner's trend labels.
+ */
+export const computeDigitTrendsFromDigits = (digits: readonly number[]): DigitTrend[] => {
+    return getDigitTrends(digits).map(trend => {
+        if (trend.direction === 'up') return 'increasing';
+        if (trend.direction === 'down') return 'decreasing';
+        return 'constant';
+    });
 };
 
 /**
@@ -86,7 +219,11 @@ export const computeDigitTrends = (
 export const evaluateMarketQualification = (
     stats: MarketDigitStats | null | undefined,
     mode: EdgeScannerMode,
-    minTicks = 15
+    minTicks = 15,
+    options?: {
+        entryDigits?: readonly number[];
+        requireNoRedGreenOnEntry?: boolean;
+    }
 ): MarketQualificationResult => {
     const targetDigits = getTargetDigitsForMode(mode);
 
@@ -108,10 +245,20 @@ export const evaluateMarketQualification = (
         score += pct;
 
         if (pct >= 10) {
-            reasons.push(`Digit ${digit} is ${pct.toFixed(1)}% (must be < 10%)`);
+            reasons.push(`Digit ${digit} is ${pct.toFixed(2)}% (must be < 10%)`);
         }
         if (trend === 'increasing') {
             reasons.push(`Digit ${digit} trend is increasing`);
+        }
+    }
+
+    if (options?.requireNoRedGreenOnEntry && options.entryDigits && options.entryDigits.length > 0) {
+        const safety = evaluateEntryBarSafety(stats, options.entryDigits);
+        if (!safety.safe) {
+            for (const b of safety.blocked) {
+                const colorLabel = b.rank === 'highest' ? 'green (highest)' : 'red (lowest)';
+                reasons.push(`Entry digit ${b.digit} has ${colorLabel} bar`);
+            }
         }
     }
 

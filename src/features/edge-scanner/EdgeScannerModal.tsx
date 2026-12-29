@@ -58,6 +58,11 @@ export const EdgeScannerModal: React.FC = observer(() => {
         activeMarketStats,
         activeQualification,
         qualifiedMarketsCount,
+        activeEntryDigits,
+        isEntryActivated,
+        activeStrategy,
+        bestOverCandidate,
+        bestUnderCandidate,
         sessionProfit,
         currentStake,
         consecutiveLosses,
@@ -68,6 +73,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
         startScanning,
         toggleAutoTrade,
         stopEngine,
+        resetSession,
         clearLogs,
     } = useEdgeScanner();
 
@@ -75,8 +81,8 @@ export const EdgeScannerModal: React.FC = observer(() => {
 
     const displayState = isPaused ? 'PAUSED' : engineState;
     const stateClass = displayState.toLowerCase();
-    const targetDigits = getTargetDigitsForMode(config.mode);
-    const nextContractSpec = getContractForLossCount(config.mode, consecutiveLosses);
+    const targetDigits = getTargetDigitsForMode(activeStrategy);
+    const nextContractSpec = getContractForLossCount(activeStrategy, consecutiveLosses);
 
     const accountBalance = client?.balance ? Number(client.balance).toFixed(2) : '--';
     const accountCurrency = client?.currency || 'USD';
@@ -90,6 +96,17 @@ export const EdgeScannerModal: React.FC = observer(() => {
         if (!Number.isFinite(value)) return;
         const clamped = max !== undefined ? Math.min(max, Math.max(min, value)) : Math.max(min, value);
         updateConfig({ [key]: clamped });
+    };
+
+    const toggleEntryDigit = (digit: number) => {
+        const key = activeStrategy === 'over_1' ? 'overEntryDigits' : 'underEntryDigits';
+        const current = activeStrategy === 'over_1' ? config.overEntryDigits : config.underEntryDigits;
+        if (current.includes(digit)) {
+            if (current.length <= 1) return; // keep at least 1 entry digit
+            updateConfig({ [key]: current.filter(d => d !== digit) });
+        } else {
+            updateConfig({ [key]: [...current, digit].sort((a, b) => a - b) });
+        }
     };
 
     return (
@@ -201,6 +218,17 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                     {winsCount}/{lossesCount} ({tradesCount})
                                 </span>
                             </div>
+                            <button
+                                type='button'
+                                className='es-modal__icon-btn'
+                                onClick={resetSession}
+                                disabled={Boolean(activeContractId)}
+                                title='Reset Session P/L, W/L counter, and recovery stake'
+                                style={{ padding: '0.45rem 0.75rem', fontSize: '1.05rem' }}
+                            >
+                                <RotateCcw size={12} />
+                                Reset P/L
+                            </button>
                         </div>
                     </div>
 
@@ -209,10 +237,12 @@ export const EdgeScannerModal: React.FC = observer(() => {
                         <div className='es-modal__section-header'>
                             <h3 className='es-modal__section-title'>Strategy Mode</h3>
                             <span style={{ fontSize: '1.05rem', color: '#64748b' }}>
-                                Target Digits: D{targetDigits[0]} &amp; D{targetDigits[1]} &lt; 10% (DEC / CST)
+                                {config.mode === 'auto'
+                                    ? `Active Side: ${activeStrategy === 'over_1' ? 'Over 1 (D0 & D1)' : 'Under 8 (D8 & D9)'}`
+                                    : `Target Digits: D${targetDigits[0]} & D${targetDigits[1]} < 10% (DEC / CST)`}
                             </span>
                         </div>
-                        <div className='es-modal__mode-grid'>
+                        <div className='es-modal__mode-grid es-modal__mode-grid--three'>
                             <button
                                 type='button'
                                 className={`es-modal__mode-btn${
@@ -222,7 +252,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                             >
                                 <span className='es-modal__mode-name'>{getModeDisplayName('over_1')}</span>
                                 <span className='es-modal__mode-desc'>
-                                    Base: Over 1 → L1: Over 4 → L2+: Under 6
+                                    Over 1 → L1: Over 4 → L2+: Under 6
                                 </span>
                             </button>
                             <button
@@ -234,10 +264,50 @@ export const EdgeScannerModal: React.FC = observer(() => {
                             >
                                 <span className='es-modal__mode-name'>{getModeDisplayName('under_8')}</span>
                                 <span className='es-modal__mode-desc'>
-                                    Base: Under 8 → L1: Under 6 → L2+: Over 4
+                                    Under 8 → L1: Under 6 → L2+: Over 4
+                                </span>
+                            </button>
+                            <button
+                                type='button'
+                                className={`es-modal__mode-btn${
+                                    config.mode === 'auto' ? ' es-modal__mode-btn--active' : ''
+                                }`}
+                                onClick={() => updateConfig({ mode: 'auto' })}
+                            >
+                                <span className='es-modal__mode-name'>Auto (Over 1 vs Under 8)</span>
+                                <span className='es-modal__mode-desc'>
+                                    Picks most stable side across 13 Vol
                                 </span>
                             </button>
                         </div>
+                        {config.mode === 'auto' && (
+                            <div className='es-modal__auto-compare'>
+                                <span
+                                    className={`es-modal__auto-pill${
+                                        activeStrategy === 'over_1' ? ' es-modal__auto-pill--active' : ''
+                                    }`}
+                                >
+                                    Best Over 1:{' '}
+                                    <strong>
+                                        {bestOverCandidate
+                                            ? `${bestOverCandidate.stats.shortLabel} (${bestOverCandidate.qualification.score.toFixed(2)}%)`
+                                            : 'None'}
+                                    </strong>
+                                </span>
+                                <span
+                                    className={`es-modal__auto-pill${
+                                        activeStrategy === 'under_8' ? ' es-modal__auto-pill--active' : ''
+                                    }`}
+                                >
+                                    Best Under 8:{' '}
+                                    <strong>
+                                        {bestUnderCandidate
+                                            ? `${bestUnderCandidate.stats.shortLabel} (${bestUnderCandidate.qualification.score.toFixed(2)}%)`
+                                            : 'None'}
+                                    </strong>
+                                </span>
+                            </div>
+                        )}
                     </div>
 
                     {/* Config Inputs */}
@@ -255,7 +325,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                         </div>
                         <div className='es-modal__config-grid'>
                             <div className='es-modal__field'>
-                                <label htmlFor='es-scan-depth'>Scan Depth (ticks)</label>
+                                <label htmlFor='es-scan-depth'>Scan Depth (Deriv ticks)</label>
                                 <input
                                     id='es-scan-depth'
                                     type='number'
@@ -265,6 +335,33 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                     value={config.scanDepth}
                                     onChange={e => handleNumberChange('scanDepth', e.target.value, 20, 1000)}
                                 />
+                                <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.2rem' }}>
+                                    {[100, 500, 1000].map(preset => (
+                                        <button
+                                            key={preset}
+                                            type='button'
+                                            onClick={() => updateConfig({ scanDepth: preset })}
+                                            style={{
+                                                flex: 1,
+                                                fontSize: '0.95rem',
+                                                padding: '0.2rem 0',
+                                                borderRadius: '0.4rem',
+                                                border:
+                                                    config.scanDepth === preset
+                                                        ? '1px solid #22d3ee'
+                                                        : '1px solid rgba(148,163,184,0.2)',
+                                                background:
+                                                    config.scanDepth === preset
+                                                        ? 'rgba(34,211,238,0.12)'
+                                                        : 'transparent',
+                                                color: config.scanDepth === preset ? '#22d3ee' : '#94a3b8',
+                                                cursor: 'pointer',
+                                            }}
+                                        >
+                                            {preset}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
                             <div className='es-modal__field'>
                                 <label htmlFor='es-base-stake'>Base Stake ($)</label>
@@ -340,6 +437,55 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input type='text' readOnly value={`${consecutiveLosses} / ${config.maxConsecutiveLosses}`} />
                             </div>
                         </div>
+                        <div className='es-modal__entry-bar'>
+                            <div className='es-modal__entry-bar-top'>
+                                <span className='es-modal__section-title'>
+                                    Entry Point Digits ({activeStrategy === 'over_1' ? 'Over 1' : 'Under 8'})
+                                </span>
+                                <div className='es-modal__entry-toggles'>
+                                    <label className='es-modal__rotate-toggle'>
+                                        <input
+                                            type='checkbox'
+                                            checked={config.requireEntryTrigger}
+                                            onChange={e => updateConfig({ requireEntryTrigger: e.target.checked })}
+                                        />
+                                        Wait for entry digit (V2.1 latch)
+                                    </label>
+                                    <label className='es-modal__rotate-toggle'>
+                                        <input
+                                            type='checkbox'
+                                            checked={config.requireNoRedGreenOnEntry}
+                                            onChange={e =>
+                                                updateConfig({ requireNoRedGreenOnEntry: e.target.checked })
+                                            }
+                                        />
+                                        No green/red bar on entry digit
+                                    </label>
+                                </div>
+                            </div>
+                            <div className='es-modal__entry-chips'>
+                                {Array.from({ length: 10 }, (_, d) => {
+                                    const active = activeEntryDigits.includes(d);
+                                    return (
+                                        <button
+                                            key={d}
+                                            type='button'
+                                            className={`es-modal__entry-chip${
+                                                active ? ' es-modal__entry-chip--active' : ''
+                                            }`}
+                                            onClick={() => toggleEntryDigit(d)}
+                                            title={
+                                                active
+                                                    ? `D${d} is an active entry trigger (click to remove)`
+                                                    : `Click to add D${d} as an entry trigger`
+                                            }
+                                        >
+                                            D{d}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
                     </div>
 
                     {/* Live Market Readout */}
@@ -353,26 +499,46 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                         : `${qualifiedMarketsCount}/${VOLATILITY_MARKETS.length} qualifying`}
                                 </span>
                             </div>
-                            {activeQualification && (
-                                <span
-                                    style={{
-                                        fontSize: '1.1rem',
-                                        fontWeight: 600,
-                                        color: activeQualification.qualified ? '#10b981' : '#f59e0b',
-                                    }}
-                                >
-                                    {activeQualification.qualified
-                                        ? 'QUALIFIED'
-                                        : activeQualification.reasons[0] || 'UNFAVORABLE'}
-                                </span>
-                            )}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
+                                {selectedMarket && config.requireEntryTrigger && (
+                                    <span
+                                        style={{
+                                            fontSize: '1.05rem',
+                                            fontWeight: 700,
+                                            fontFamily: 'monospace',
+                                            color: isEntryActivated ? '#10b981' : '#22d3ee',
+                                        }}
+                                    >
+                                        {isEntryActivated
+                                            ? 'ENTRY ARMED'
+                                            : `WAITING: ${activeEntryDigits.map(d => `D${d}`).join('/')}`}
+                                    </span>
+                                )}
+                                {activeQualification && (
+                                    <span
+                                        style={{
+                                            fontSize: '1.1rem',
+                                            fontWeight: 600,
+                                            color: activeQualification.qualified ? '#10b981' : '#f59e0b',
+                                        }}
+                                    >
+                                        {activeQualification.qualified
+                                            ? 'QUALIFIED'
+                                            : activeQualification.reasons[0] || 'UNFAVORABLE'}
+                                    </span>
+                                )}
+                            </div>
                         </div>
 
                         <div className='es-modal__digits-grid'>
                             {Array.from({ length: 10 }, (_, digit) => {
                                 const pct = activeMarketStats?.percentages[digit] ?? 0;
                                 const trend: DigitTrend = activeMarketStats?.trends[digit] ?? 'constant';
+                                const rank = activeMarketStats?.rankMap?.[digit];
+                                const isHighest = rank === 'highest';
+                                const isLowest = rank === 'lowest';
                                 const isTarget = targetDigits.includes(digit);
+                                const isEntry = activeEntryDigits.includes(digit);
                                 const isDigitOk = pct < 10 && trend !== 'increasing';
                                 const isLast = activeMarketStats?.lastDigit === digit;
 
@@ -385,16 +551,32 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                         );
                                     }
                                 }
+                                if (isEntry) {
+                                    cellClasses.push('es-modal__digit-cell--entry');
+                                }
+                                if (isHighest) cellClasses.push('es-modal__digit-cell--highest');
+                                if (isLowest) cellClasses.push('es-modal__digit-cell--lowest');
                                 if (isLast) cellClasses.push('es-modal__digit-cell--last');
 
                                 return (
                                     <div key={digit} className={cellClasses.join(' ')}>
-                                        <span className='es-modal__digit-num'>D{digit}</span>
-                                        <span className='es-modal__digit-pct'>{pct.toFixed(1)}%</span>
+                                        <span className='es-modal__digit-num'>
+                                            D{digit}
+                                            {isEntry && <em className='es-modal__digit-entry-tag'>E</em>}
+                                        </span>
+                                        <span className='es-modal__digit-pct'>{pct.toFixed(2)}%</span>
                                         <span className={`es-modal__digit-trend es-modal__digit-trend--${trend}`}>
                                             {renderTrendIcon(trend)}
                                             {trendShortLabel(trend)}
                                         </span>
+                                        {(isHighest || isLowest) && (
+                                            <span
+                                                className={`es-modal__digit-bar ${
+                                                    isHighest ? 'es-modal__digit-bar--green' : 'es-modal__digit-bar--red'
+                                                }`}
+                                                title={isHighest ? 'Green bar (Highest %)' : 'Red bar (Lowest %)'}
+                                            />
+                                        )}
                                     </div>
                                 );
                             })}
@@ -404,7 +586,10 @@ export const EdgeScannerModal: React.FC = observer(() => {
                         <div className='es-modal__markets-strip'>
                             {VOLATILITY_MARKETS.map(m => {
                                 const stats = marketSnapshots[m.value];
-                                const qual = evaluateMarketQualification(stats, config.mode);
+                                const qual = evaluateMarketQualification(stats, activeStrategy, 15, {
+                                    entryDigits: activeEntryDigits,
+                                    requireNoRedGreenOnEntry: config.requireNoRedGreenOnEntry,
+                                });
                                 const isSelected = selectedMarket === m.value;
                                 const chipClass = [
                                     'es-modal__market-chip',

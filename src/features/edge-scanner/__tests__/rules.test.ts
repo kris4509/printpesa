@@ -2,9 +2,11 @@ import {
     computeDigitPercentages,
     computeDigitTrends,
     computeNextStake,
+    evaluateEntryBarSafety,
     evaluateMarketQualification,
     extractLastDigit,
     getContractForLossCount,
+    selectBestMarketAndSide,
 } from '../rules';
 import type { MarketDigitStats } from '../types';
 
@@ -30,6 +32,18 @@ const makeStats = (overrides: Partial<MarketDigitStats> = {}): MarketDigitStats 
         'increasing',
         'constant',
     ],
+    rankMap: {
+        0: 'lowest',
+        1: 'neutral',
+        2: 'neutral',
+        3: 'neutral',
+        4: 'neutral',
+        5: 'neutral',
+        6: 'highest',
+        7: 'neutral',
+        8: 'neutral',
+        9: 'neutral',
+    },
     updatedAt: Date.now(),
     ...overrides,
 });
@@ -174,5 +188,80 @@ describe('EdgeScanner rules', () => {
         expect(computeNextStake(1, 1, false, 2)).toBe(2);
         expect(computeNextStake(1, 2, false, 2)).toBe(4);
         expect(computeNextStake(1, 1, false, 1.5)).toBe(1.5);
+    });
+
+    it('blocks markets when an entry digit has a green (highest) or red (lowest) bar', () => {
+        const base = makeStats(); // D0=lowest (red), D6=highest (green)
+        expect(evaluateEntryBarSafety(base, [5]).safe).toBe(true);
+        expect(evaluateEntryBarSafety(base, [5, 6]).safe).toBe(false);
+        expect(evaluateEntryBarSafety(base, [0, 5]).safe).toBe(false);
+
+        const blocked = evaluateMarketQualification(base, 'over_1', 15, {
+            entryDigits: [5, 6],
+            requireNoRedGreenOnEntry: true,
+        });
+        expect(blocked.qualified).toBe(false);
+        expect(blocked.reasons[0]).toMatch(/green \(highest\)/i);
+
+        const allowed = evaluateMarketQualification(base, 'over_1', 15, {
+            entryDigits: [4, 5],
+            requireNoRedGreenOnEntry: true,
+        });
+        expect(allowed.qualified).toBe(true);
+    });
+
+    it('auto mode picks the more stable qualifying side between Over 1 and Under 8', () => {
+        const overStrong = makeStats({
+            symbol: 'R_10',
+            shortLabel: 'Vol 10',
+            percentages: [7, 7, 11, 11, 11, 10, 11, 11, 11, 10],
+            trends: [
+                'decreasing',
+                'decreasing',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+            ],
+            rankMap: { 0: 'lowest', 1: 'neutral', 2: 'highest', 3: 'neutral', 4: 'neutral', 5: 'neutral', 6: 'neutral', 7: 'neutral', 8: 'neutral', 9: 'neutral' },
+        });
+        const underGood = makeStats({
+            symbol: 'R_50',
+            shortLabel: 'Vol 50',
+            percentages: [11, 11, 10, 10, 10, 10, 11, 10, 9, 8],
+            trends: [
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'constant',
+                'decreasing',
+            ],
+            rankMap: { 0: 'highest', 1: 'neutral', 2: 'neutral', 3: 'neutral', 4: 'neutral', 5: 'neutral', 6: 'neutral', 7: 'neutral', 8: 'neutral', 9: 'lowest' },
+        });
+
+        const result = selectBestMarketAndSide(
+            { R_10: overStrong, R_50: underGood },
+            {
+                mode: 'auto',
+                overEntryDigits: [5, 6],
+                underEntryDigits: [4, 7, 9],
+                requireNoRedGreenOnEntry: true,
+            }
+        );
+
+        expect(result.bestOver?.stats.symbol).toBe('R_10');
+        // R_50 has D9 as lowest (red bar), which is in underEntryDigits [4,7,9] -> blocked!
+        expect(result.bestUnder).toBeNull();
+        expect(result.best?.strategy).toBe('over_1');
+        expect(result.best?.stats.symbol).toBe('R_10');
     });
 });
