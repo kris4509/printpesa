@@ -469,7 +469,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             }
 
             // Keep state valid if user stopped while trade was open
-            const afterState: EdgeScannerState = stateRef.current;
+            const afterState = (stateRef as React.MutableRefObject<EdgeScannerState>).current;
             if (afterState !== 'STOPPED' && afterState !== 'IDLE') {
                 setStateSynced('QUALIFIED');
             }
@@ -479,7 +479,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             const msg = err?.message || 'Unknown execution error';
             addLog('error', `Order error on ${symbol}: ${msg}`);
 
-            const afterErrState: EdgeScannerState = stateRef.current;
+            const afterErrState = (stateRef as React.MutableRefObject<EdgeScannerState>).current;
             if (afterErrState !== 'STOPPED' && afterErrState !== 'IDLE') {
                 // Pause safely on hard execution errors rather than hammering the API
                 isAutoTradingRef.current = false;
