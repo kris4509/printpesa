@@ -271,6 +271,8 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const consecutiveLossesRef = useRef<number>(consecutiveLosses);
     const isOrderInFlightRef = useRef<boolean>(false);
     const entryActivatedRef = useRef<boolean>(isEntryActivated);
+    const isModalOpenRef = useRef<boolean>(isModalOpen);
+    const lastSnapshotUiPushRef = useRef<number>(0);
     const cooldownTimerRef = useRef<number | null>(null);
     const cooldownIntervalRef = useRef<number | null>(null);
     const recentlyDroppedMarketsRef = useRef<Map<string, number>>(new Map());
@@ -287,6 +289,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     currentStakeRef.current = currentStake;
     consecutiveLossesRef.current = consecutiveLosses;
     entryActivatedRef.current = isEntryActivated;
+    isModalOpenRef.current = isModalOpen;
 
     const setEntryActivatedSynced = useCallback((val: boolean) => {
         entryActivatedRef.current = val;
@@ -759,7 +762,13 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     // Subscribe to the single shared tick aggregator
     useEffect(() => {
         const unsubTicks = edgeScannerTickAggregator.subscribe((snapshot, updatedSymbol) => {
-            setMarketSnapshots(snapshot);
+            // Keep UI smooth when the modal is minimized/closed: throttle React state updates
+            // while still running watchdog, entry latch, and Auto-Trade on every single live tick.
+            const now = Date.now();
+            if (isModalOpenRef.current || now - lastSnapshotUiPushRef.current >= 1500) {
+                lastSnapshotUiPushRef.current = now;
+                setMarketSnapshots(snapshot);
+            }
 
             const curState = stateRef.current;
             if (curState === 'IDLE' || curState === 'STOPPED') return;
@@ -1073,9 +1082,22 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const dismissStopReason = useCallback(() => setStopReason(null), []);
 
     const clearLogs = useCallback(() => setLogs([]), []);
-    const openModal = useCallback(() => setIsModalOpen(true), []);
+    const openModal = useCallback(() => {
+        lastSnapshotUiPushRef.current = Date.now();
+        setMarketSnapshots(edgeScannerTickAggregator.getSnapshot());
+        setIsModalOpen(true);
+    }, []);
     const closeModal = useCallback(() => setIsModalOpen(false), []);
-    const toggleModal = useCallback(() => setIsModalOpen(prev => !prev), []);
+    const toggleModal = useCallback(() => {
+        setIsModalOpen(prev => {
+            const next = !prev;
+            if (next) {
+                lastSnapshotUiPushRef.current = Date.now();
+                setMarketSnapshots(edgeScannerTickAggregator.getSnapshot());
+            }
+            return next;
+        });
+    }, []);
     const resetButtonPosition = useCallback(() => setPositionResetSignal(n => n + 1), []);
 
     const effectiveStrategy: EdgeScannerStrategy =

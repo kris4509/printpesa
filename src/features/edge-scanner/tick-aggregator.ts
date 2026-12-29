@@ -2,7 +2,7 @@ import { getSocketURL } from '@/components/shared';
 import { VOLATILITY_MARKETS } from '@/constants/dcircles-markets';
 import { getDigitDistribution } from '@/utils/digit-statistics';
 import { getMarketPipSize, getPipSize } from '@/utils/market-pip-size';
-import { computeDigitPercentages, computeDigitTrendsFromDigits, extractLastDigit } from './rules';
+import { computeDigitTrendsFromDigits, extractLastDigit } from './rules';
 import type { MarketDigitStats } from './types';
 
 interface MarketBuffer {
@@ -436,8 +436,10 @@ class EdgeScannerTickAggregator {
 
     private recomputeStats(buf: MarketBuffer, shiftSnapshot: boolean) {
         const windowDigits = buf.digits.slice(-this.scanDepth);
-        const { rankMap } = getDigitDistribution(windowDigits);
-        const currentPercentages = computeDigitPercentages(windowDigits);
+        const { percentages, rankMap } = getDigitDistribution(windowDigits);
+        const currentPercentages = windowDigits.length
+            ? percentages.map(pct => Number(pct))
+            : new Array<number>(10).fill(0);
         const previousPercentages = shiftSnapshot
             ? buf.stats.percentages
             : buf.previousPercentages ?? currentPercentages;

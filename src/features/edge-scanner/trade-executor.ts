@@ -187,6 +187,31 @@ export const executeEdgeScannerTrade = async ({
                 const profit = Number(poc.profit ?? 0);
                 const won = poc.status === 'won' || profit > 0;
                 const payout = Number(poc.payout ?? 0);
+                const formatSpot = (val: unknown): string | undefined => {
+                    if (val === undefined || val === null || val === '') return undefined;
+                    if (typeof val === 'string') return val;
+                    if (typeof val === 'number' && Number.isFinite(val)) {
+                        const pip = Number.isInteger(poc.pip_size) ? poc.pip_size : undefined;
+                        return pip !== undefined ? val.toFixed(pip) : String(val);
+                    }
+                    return String(val);
+                };
+                const lastTickFromStream =
+                    Array.isArray(poc.tick_stream) && poc.tick_stream.length > 0
+                        ? poc.tick_stream[poc.tick_stream.length - 1]
+                        : null;
+                const exitTickDisplay =
+                    formatSpot(poc.exit_spot_display_value) ??
+                    formatSpot(poc.exit_tick_display_value) ??
+                    formatSpot(poc.exit_spot) ??
+                    formatSpot(poc.exit_tick) ??
+                    formatSpot(poc.sell_spot_display_value) ??
+                    formatSpot(poc.sell_spot) ??
+                    formatSpot(poc.current_spot_display_value) ??
+                    formatSpot(poc.current_spot) ??
+                    formatSpot(lastTickFromStream?.tick_display_value) ??
+                    formatSpot(lastTickFromStream?.tick);
+
                 cleanup();
                 resolve({
                     contractId,
@@ -196,10 +221,7 @@ export const executeEdgeScannerTrade = async ({
                     won,
                     buyPrice,
                     payout,
-                    exitTickDisplay:
-                        poc.exit_tick_display_value ??
-                        poc.exit_spot_display_value ??
-                        (poc.exit_tick !== undefined ? String(poc.exit_tick) : undefined),
+                    exitTickDisplay,
                 });
             }
         });
