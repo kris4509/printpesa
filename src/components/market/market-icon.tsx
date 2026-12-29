@@ -248,18 +248,6 @@ const MARKET_ICONS = {
     '1HZ100V': lazy(() =>
         import('@deriv/quill-icons/Markets').then(module => ({ default: module.MarketDerivedVolatility1001sIcon }))
     ),
-    '1HZ150V': lazy(() =>
-        import('@deriv/quill-icons/Markets').then(module => ({ default: module.MarketDerivedVolatility1501sIcon }))
-    ),
-    '1HZ200V': lazy(() =>
-        import('@deriv/quill-icons/Markets').then(module => ({ default: module.MarketDerivedVolatility2001sIcon }))
-    ),
-    '1HZ250V': lazy(() =>
-        import('@deriv/quill-icons/Markets').then(module => ({ default: module.MarketDerivedVolatility2501sIcon }))
-    ),
-    '1HZ300V': lazy(() =>
-        import('@deriv/quill-icons/Markets').then(module => ({ default: module.MarketDerivedVolatility3001sIcon }))
-    ),
     JD10: lazy(() =>
         import('@deriv/quill-icons/Markets').then(module => ({ default: module.MarketDerivedJump10Icon }))
     ),
