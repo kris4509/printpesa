@@ -7,6 +7,7 @@ import { api_base } from '@/external/bot-skeleton';
 import { useStore } from '@/hooks/useStore';
 import { useDevice } from '@deriv-com/ui';
 import { crypto_currencies_display_order, fiat_currencies_display_order } from '../shared';
+import { EdgeScannerFloatingButton, EdgeScannerModal, EdgeScannerProvider } from '@/features/edge-scanner';
 import Footer from './footer';
 import AppHeader from './header';
 import Body from './main-body';
@@ -143,18 +144,26 @@ const Layout = observer(() => {
     }, [isAuthenticating, isInitialAuthCheckComplete]);
 
     return (
-        <div
-            className={clsx('layout', {
-                responsive: isDesktop,
-                'quick-strategy-active': is_quick_strategy_active && !isDesktop,
-            })}
-        >
-            {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
-            <Body>
-                <Outlet />
-            </Body>
-            {!isCallbackPage && isDesktop && <Footer />}
-        </div>
+        <EdgeScannerProvider>
+            <div
+                className={clsx('layout', {
+                    responsive: isDesktop,
+                    'quick-strategy-active': is_quick_strategy_active && !isDesktop,
+                })}
+            >
+                {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
+                <Body>
+                    <Outlet />
+                </Body>
+                {!isCallbackPage && isDesktop && <Footer />}
+                {!isCallbackPage && (
+                    <>
+                        <EdgeScannerFloatingButton />
+                        <EdgeScannerModal />
+                    </>
+                )}
+            </div>
+        </EdgeScannerProvider>
     );
 });
 

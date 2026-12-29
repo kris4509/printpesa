@@ -1,0 +1,831 @@
+// EdgeScanner — Dark Terminal Floating Button & Modal
+// Palette: deep slate/navy surfaces, crisp cyan (#22D3EE) & emerald (#10B981) accents
+
+$es-bg-base: #0a101d;
+$es-bg-panel: #101827;
+$es-bg-card: #151f32;
+$es-bg-input: #0c1322;
+$es-border: rgba(148, 163, 184, 0.16);
+$es-border-strong: rgba(148, 163, 184, 0.28);
+$es-text-primary: #f1f5f9;
+$es-text-secondary: #94a3b8;
+$es-text-muted: #64748b;
+$es-cyan: #22d3ee;
+$es-emerald: #10b981;
+$es-amber: #f59e0b;
+$es-rose: #f43f5e;
+$es-violet: #a78bfa;
+
+// ─── Floating Pill Button ───────────────────────────────────────────────────
+.es-fab {
+    position: fixed;
+    z-index: 9500;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+
+    &--dragging {
+        cursor: grabbing;
+    }
+
+    &--mobile {
+        right: 1.4rem !important;
+        bottom: 7.2rem !important;
+        left: auto !important;
+        top: auto !important;
+        cursor: pointer;
+    }
+
+    &__btn {
+        position: relative;
+        width: 5.4rem;
+        height: 5.4rem;
+        border-radius: 9999px;
+        border: 2px solid $es-border-strong;
+        background: $es-bg-panel;
+        color: $es-text-primary;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 0.15rem;
+        padding: 0;
+        cursor: inherit;
+        box-shadow: 0 8px 20px rgba(2, 6, 23, 0.55);
+        transition: border-color 0.2s ease, transform 0.15s ease, background-color 0.2s ease;
+
+        &:hover {
+            background: $es-bg-card;
+            border-color: $es-cyan;
+        }
+
+        &:active {
+            transform: scale(0.96);
+        }
+
+        &--state-scanning,
+        &--state-rotating {
+            border-color: $es-cyan;
+        }
+
+        &--state-qualified {
+            border-color: $es-emerald;
+        }
+
+        &--state-trading,
+        &--state-watching {
+            border-color: $es-emerald;
+        }
+
+        &--state-cooldown {
+            border-color: $es-amber;
+        }
+
+        &--state-paused {
+            border-color: $es-violet;
+        }
+
+        &--state-stopped,
+        &--state-idle {
+            border-color: $es-border-strong;
+        }
+    }
+
+    &__icon {
+        width: 1.6rem;
+        height: 1.6rem;
+        color: $es-cyan;
+    }
+
+    &__label {
+        font-family: 'IBM Plex Sans', 'Inter', -apple-system, sans-serif;
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        line-height: 1;
+        color: $es-text-primary;
+    }
+
+    &__ring {
+        position: absolute;
+        inset: -3px;
+        border-radius: 9999px;
+        border: 1.5px solid transparent;
+        pointer-events: none;
+
+        &--active {
+            border-color: rgba($es-cyan, 0.55);
+            animation: es-radar-pulse 2s ease-out infinite;
+        }
+
+        &--trading {
+            border-color: rgba($es-emerald, 0.65);
+            animation: es-radar-pulse 1.5s ease-out infinite;
+        }
+
+        &--cooldown {
+            border-color: rgba($es-amber, 0.55);
+        }
+    }
+
+    &__badge {
+        font-family: 'IBM Plex Mono', 'SFMono-Regular', monospace;
+        font-size: 0.9rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        padding: 0.18rem 0.55rem;
+        border-radius: 9999px;
+        background: $es-bg-base;
+        border: 1px solid $es-border-strong;
+        color: $es-text-secondary;
+        line-height: 1.1;
+        white-space: nowrap;
+
+        &--scanning,
+        &--rotating {
+            color: $es-cyan;
+            border-color: rgba($es-cyan, 0.45);
+        }
+
+        &--qualified,
+        &--trading,
+        &--watching {
+            color: $es-emerald;
+            border-color: rgba($es-emerald, 0.45);
+        }
+
+        &--cooldown {
+            color: $es-amber;
+            border-color: rgba($es-amber, 0.45);
+        }
+
+        &--paused {
+            color: $es-violet;
+            border-color: rgba($es-violet, 0.45);
+        }
+
+        &--stopped {
+            color: $es-rose;
+            border-color: rgba($es-rose, 0.4);
+        }
+    }
+}
+
+@keyframes es-radar-pulse {
+    0% {
+        transform: scale(1);
+        opacity: 0.75;
+    }
+    100% {
+        transform: scale(1.24);
+        opacity: 0;
+    }
+}
+
+// ─── Modal Backdrop & Shell ─────────────────────────────────────────────────
+.es-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9600;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.6rem;
+
+    @media (max-width: 768px) {
+        padding: 0.8rem;
+        align-items: flex-end;
+    }
+}
+
+.es-modal {
+    width: 100%;
+    max-width: 78rem;
+    max-height: 92vh;
+    background: $es-bg-base;
+    border: 1px solid $es-border-strong;
+    border-radius: 1.2rem;
+    color: $es-text-primary;
+    font-family: 'IBM Plex Sans', 'Inter', -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+
+    @media (max-width: 768px) {
+        max-height: 94vh;
+        border-radius: 1.2rem 1.2rem 0.6rem 0.6rem;
+    }
+
+    // Header
+    &__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.2rem;
+        padding: 1.4rem 1.8rem;
+        background: $es-bg-panel;
+        border-bottom: 1px solid $es-border;
+        flex-wrap: wrap;
+    }
+
+    &__title-group {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+    }
+
+    &__logo-mark {
+        width: 3.4rem;
+        height: 3.4rem;
+        border-radius: 0.8rem;
+        background: rgba($es-cyan, 0.12);
+        border: 1px solid rgba($es-cyan, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: $es-cyan;
+        flex-shrink: 0;
+    }
+
+    &__title {
+        font-size: 1.6rem;
+        font-weight: 700;
+        margin: 0;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+    }
+
+    &__subtitle {
+        font-size: 1.15rem;
+        color: $es-text-secondary;
+        margin: 0.15rem 0 0;
+    }
+
+    &__header-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+    }
+
+    &__account-pill {
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        padding: 0.45rem 0.9rem;
+        border-radius: 0.6rem;
+        background: $es-bg-card;
+        border: 1px solid $es-border;
+        font-size: 1.1rem;
+        font-family: 'IBM Plex Mono', monospace;
+        color: $es-text-secondary;
+
+        strong {
+            color: $es-emerald;
+            font-weight: 600;
+        }
+    }
+
+    &__icon-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.5rem 0.85rem;
+        border-radius: 0.6rem;
+        border: 1px solid $es-border;
+        background: $es-bg-card;
+        color: $es-text-secondary;
+        font-size: 1.1rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: color 0.15s ease, border-color 0.15s ease;
+
+        &:hover {
+            color: $es-text-primary;
+            border-color: $es-border-strong;
+        }
+
+        &--close {
+            padding: 0.55rem;
+        }
+    }
+
+    // Body
+    &__body {
+        padding: 1.6rem 1.8rem;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 1.4rem;
+    }
+
+    // Status bar
+    &__status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 1rem;
+        padding: 1rem 1.2rem;
+        background: $es-bg-panel;
+        border: 1px solid $es-border;
+        border-radius: 0.8rem;
+    }
+
+    &__state-group {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+        flex-wrap: wrap;
+    }
+
+    &__state-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.8rem;
+        border-radius: 9999px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 1.1rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        background: $es-bg-card;
+        border: 1px solid $es-border-strong;
+        color: $es-text-secondary;
+
+        &--scanning,
+        &--rotating {
+            color: $es-cyan;
+            border-color: rgba($es-cyan, 0.45);
+            background: rgba($es-cyan, 0.08);
+        }
+
+        &--qualified,
+        &--trading,
+        &--watching {
+            color: $es-emerald;
+            border-color: rgba($es-emerald, 0.45);
+            background: rgba($es-emerald, 0.08);
+        }
+
+        &--cooldown {
+            color: $es-amber;
+            border-color: rgba($es-amber, 0.45);
+            background: rgba($es-amber, 0.08);
+        }
+
+        &--paused {
+            color: $es-violet;
+            border-color: rgba($es-violet, 0.45);
+            background: rgba($es-violet, 0.08);
+        }
+
+        &--stopped {
+            color: $es-rose;
+            border-color: rgba($es-rose, 0.4);
+            background: rgba($es-rose, 0.08);
+        }
+    }
+
+    &__metrics {
+        display: flex;
+        align-items: center;
+        gap: 1.4rem;
+        flex-wrap: wrap;
+    }
+
+    &__metric {
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+
+        &-label {
+            font-size: 1rem;
+            color: $es-text-muted;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        &-value {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: $es-text-primary;
+
+            &--pos {
+                color: $es-emerald;
+            }
+
+            &--neg {
+                color: $es-rose;
+            }
+        }
+    }
+
+    // Sections
+    &__section {
+        background: $es-bg-panel;
+        border: 1px solid $es-border;
+        border-radius: 0.8rem;
+        padding: 1.2rem 1.4rem;
+    }
+
+    &__section-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.8rem;
+        margin-bottom: 1rem;
+        flex-wrap: wrap;
+    }
+
+    &__section-title {
+        font-size: 1.15rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: $es-text-secondary;
+        margin: 0;
+    }
+
+    // Mode Selector
+    &__mode-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.9rem;
+
+        @media (max-width: 600px) {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    &__mode-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+        padding: 1rem 1.2rem;
+        border-radius: 0.7rem;
+        border: 1px solid $es-border;
+        background: $es-bg-card;
+        color: $es-text-secondary;
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+
+        &:hover {
+            border-color: $es-border-strong;
+        }
+
+        &--active {
+            border-color: $es-cyan;
+            background: rgba($es-cyan, 0.08);
+            color: $es-text-primary;
+        }
+    }
+
+    &__mode-name {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: inherit;
+    }
+
+    &__mode-desc {
+        font-size: 1.05rem;
+        color: $es-text-muted;
+        font-family: 'IBM Plex Mono', monospace;
+    }
+
+    // Config grid
+    &__config-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.9rem;
+
+        @media (max-width: 720px) {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    &__field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+
+        label {
+            font-size: 1.05rem;
+            color: $es-text-secondary;
+            font-weight: 500;
+        }
+
+        input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.65rem 0.8rem;
+            border-radius: 0.55rem;
+            border: 1px solid $es-border;
+            background: $es-bg-input;
+            color: $es-text-primary;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 1.25rem;
+            outline: none;
+            transition: border-color 0.15s ease;
+
+            &:focus {
+                border-color: $es-cyan;
+            }
+        }
+    }
+
+    &__rotate-toggle {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-size: 1.1rem;
+        color: $es-text-secondary;
+        cursor: pointer;
+
+        input {
+            accent-color: $es-cyan;
+            cursor: pointer;
+        }
+    }
+
+    // Live Digit Readout
+    &__market-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-bottom: 1rem;
+    }
+
+    &__market-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: $es-text-primary;
+
+        span {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 1.1rem;
+            font-weight: 500;
+            color: $es-cyan;
+        }
+    }
+
+    &__digits-grid {
+        display: grid;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        gap: 0.55rem;
+
+        @media (max-width: 680px) {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+    }
+
+    &__digit-cell {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.2rem;
+        padding: 0.7rem 0.35rem;
+        border-radius: 0.6rem;
+        background: $es-bg-card;
+        border: 1px solid $es-border;
+
+        &--target {
+            border-color: rgba($es-cyan, 0.5);
+            background: rgba($es-cyan, 0.08);
+        }
+
+        &--target-ok {
+            border-color: rgba($es-emerald, 0.55);
+            background: rgba($es-emerald, 0.1);
+        }
+
+        &--target-bad {
+            border-color: rgba($es-rose, 0.55);
+            background: rgba($es-rose, 0.1);
+        }
+
+        &--last {
+            outline: 1.5px solid $es-cyan;
+        }
+    }
+
+    &__digit-num {
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: $es-text-secondary;
+    }
+
+    &__digit-pct {
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: $es-text-primary;
+    }
+
+    &__digit-trend {
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 0.95rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.15rem;
+
+        &--increasing {
+            color: $es-rose;
+        }
+
+        &--decreasing {
+            color: $es-emerald;
+        }
+
+        &--constant {
+            color: $es-text-muted;
+        }
+    }
+
+    // Market overview chips
+    &__markets-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 1rem;
+    }
+
+    &__market-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.3rem 0.65rem;
+        border-radius: 0.45rem;
+        background: $es-bg-input;
+        border: 1px solid $es-border;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 1rem;
+        color: $es-text-muted;
+
+        &--qualified {
+            color: $es-emerald;
+            border-color: rgba($es-emerald, 0.4);
+        }
+
+        &--active {
+            color: $es-cyan;
+            border-color: $es-cyan;
+            background: rgba($es-cyan, 0.1);
+        }
+    }
+
+    // Action log
+    &__log-box {
+        max-height: 15rem;
+        overflow-y: auto;
+        background: $es-bg-input;
+        border: 1px solid $es-border;
+        border-radius: 0.6rem;
+        padding: 0.7rem 0.9rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 1.08rem;
+    }
+
+    &__log-empty {
+        color: $es-text-muted;
+        font-size: 1.1rem;
+        padding: 0.6rem 0;
+    }
+
+    &__log-row {
+        display: flex;
+        gap: 0.7rem;
+        line-height: 1.4;
+        color: $es-text-secondary;
+
+        &--success {
+            color: $es-emerald;
+        }
+
+        &--warn {
+            color: $es-amber;
+        }
+
+        &--error {
+            color: $es-rose;
+        }
+    }
+
+    &__log-time {
+        color: $es-text-muted;
+        flex-shrink: 0;
+    }
+
+    // Footer controls
+    &__footer {
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+        padding: 1.2rem 1.8rem 1.4rem;
+        background: $es-bg-panel;
+        border-top: 1px solid $es-border;
+    }
+
+    &__controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.9rem;
+
+        @media (max-width: 560px) {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    &__btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        padding: 0.95rem 1.2rem;
+        border-radius: 0.7rem;
+        font-size: 1.25rem;
+        font-weight: 700;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+
+        &:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        &--scan {
+            background: rgba($es-cyan, 0.14);
+            border-color: rgba($es-cyan, 0.5);
+            color: $es-cyan;
+
+            &:hover:not(:disabled) {
+                background: rgba($es-cyan, 0.22);
+            }
+        }
+
+        &--trade {
+            background: $es-emerald;
+            color: #052e16;
+
+            &:hover:not(:disabled) {
+                opacity: 0.92;
+            }
+        }
+
+        &--pause {
+            background: rgba($es-amber, 0.16);
+            border-color: rgba($es-amber, 0.55);
+            color: $es-amber;
+
+            &:hover:not(:disabled) {
+                background: rgba($es-amber, 0.24);
+            }
+        }
+
+        &--stop {
+            background: rgba($es-rose, 0.14);
+            border-color: rgba($es-rose, 0.45);
+            color: $es-rose;
+
+            &:hover:not(:disabled) {
+                background: rgba($es-rose, 0.22);
+            }
+        }
+    }
+
+    &__disclaimer {
+        font-size: 1.05rem;
+        line-height: 1.35;
+        color: $es-text-muted;
+        background: rgba($es-amber, 0.06);
+        border: 1px solid rgba($es-amber, 0.22);
+        border-radius: 0.6rem;
+        padding: 0.65rem 0.9rem;
+        margin: 0;
+
+        strong {
+            color: $es-amber;
+        }
+    }
+}
