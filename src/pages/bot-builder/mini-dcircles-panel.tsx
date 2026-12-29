@@ -298,6 +298,7 @@ const MiniDcirclesPanel: React.FC = () => {
 
     const inlineStyle: React.CSSProperties = {
         width: `${panelWidth}px`,
+        display: isOpen ? 'flex' : 'none',
         '--mini-dc-scale': panelScale,
         '--mini-dc-circle-size': `${circleSize}px`,
         ...(position
@@ -393,6 +394,15 @@ const MiniDcirclesPanel: React.FC = () => {
                             type='button'
                             className='mini-dc-panel__close'
                             onClick={e => {
+                                e.stopPropagation();
+                                setIsOpen(false);
+                            }}
+                            onMouseUp={e => {
+                                e.stopPropagation();
+                                setIsOpen(false);
+                            }}
+                            onTouchEnd={e => {
+                                e.preventDefault();
                                 e.stopPropagation();
                                 setIsOpen(false);
                             }}
