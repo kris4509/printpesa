@@ -79,6 +79,7 @@ export const EdgeScannerFloatingButton: React.FC = () => {
         originY: 0,
         moved: false,
     });
+    const lastPointerToggleAtRef = useRef<number>(0);
 
     // Re-clamp on viewport resize and update mobile anchor state
     useEffect(() => {
@@ -179,17 +180,29 @@ export const EdgeScannerFloatingButton: React.FC = () => {
                     persistPosition(clamped);
                     return clamped;
                 });
+            } else if (e.type === 'pointerup') {
+                // Pointer capture on the wrapper div redirects click events away from
+                // the child <button> in Chromium browsers, so trigger toggle directly here.
+                lastPointerToggleAtRef.current = Date.now();
+                toggleModal();
             }
         },
-        [isMobile]
+        [isMobile, toggleModal]
     );
 
     const handleClick = useCallback(
         (e: React.MouseEvent<HTMLButtonElement>) => {
-            if (!isMobile && dragStateRef.current.moved) {
-                e.preventDefault();
-                e.stopPropagation();
-                return;
+            if (!isMobile) {
+                // Ignore synthetic click that immediately follows pointerup toggle
+                if (Date.now() - lastPointerToggleAtRef.current < 350) {
+                    e.preventDefault();
+                    return;
+                }
+                if (dragStateRef.current.moved) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
             }
             toggleModal();
         },
