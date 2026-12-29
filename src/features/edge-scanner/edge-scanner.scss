@@ -34,8 +34,8 @@ $es-violet: #a78bfa;
     }
 
     &--mobile {
-        right: 1.4rem !important;
-        bottom: 7.2rem !important;
+        right: 1.2rem !important;
+        bottom: calc(6.8rem + env(safe-area-inset-bottom, 0px)) !important;
         left: auto !important;
         top: auto !important;
         cursor: pointer;
@@ -201,7 +201,8 @@ $es-violet: #a78bfa;
     padding: 1.6rem;
 
     @media (max-width: 768px) {
-        padding: 0.8rem;
+        padding: 0.6rem;
+        padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
         align-items: flex-end;
     }
 }
@@ -210,6 +211,7 @@ $es-violet: #a78bfa;
     width: 100%;
     max-width: 78rem;
     max-height: 92vh;
+    max-height: 92dvh;
     background: $es-bg-base;
     border: 1px solid $es-border-strong;
     border-radius: 1.2rem;
@@ -222,6 +224,7 @@ $es-violet: #a78bfa;
 
     @media (max-width: 768px) {
         max-height: 94vh;
+        max-height: 94dvh;
         border-radius: 1.2rem 1.2rem 0.6rem 0.6rem;
     }
 
@@ -274,6 +277,7 @@ $es-violet: #a78bfa;
         display: flex;
         align-items: center;
         gap: 0.8rem;
+        flex-wrap: wrap;
     }
 
     &__account-pill {
@@ -287,6 +291,10 @@ $es-violet: #a78bfa;
         font-size: 1.1rem;
         font-family: 'IBM Plex Mono', monospace;
         color: $es-text-secondary;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
 
         strong {
             color: $es-emerald;
@@ -322,9 +330,15 @@ $es-violet: #a78bfa;
     &__body {
         padding: 1.6rem 1.8rem;
         overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
         display: flex;
         flex-direction: column;
         gap: 1.4rem;
+
+        @media (max-width: 480px) {
+            padding: 1.1rem 1rem;
+            gap: 1rem;
+        }
     }
 
     // Status bar
@@ -644,6 +658,10 @@ $es-violet: #a78bfa;
             &:focus {
                 border-color: $es-cyan;
             }
+
+            @media (max-width: 768px) {
+                font-size: 16px;
+            }
         }
     }
 
@@ -941,9 +959,14 @@ $es-violet: #a78bfa;
         display: flex;
         flex-direction: column;
         gap: 0.9rem;
-        padding: 1.2rem 1.8rem 1.4rem;
+        padding: 1.2rem 1.8rem calc(1.4rem + env(safe-area-inset-bottom, 0px));
         background: $es-bg-panel;
         border-top: 1px solid $es-border;
+
+        @media (max-width: 480px) {
+            padding: 0.9rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+            gap: 0.7rem;
+        }
     }
 
     &__controls {
@@ -952,7 +975,14 @@ $es-violet: #a78bfa;
         gap: 0.9rem;
 
         @media (max-width: 560px) {
-            grid-template-columns: 1fr;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.6rem;
+
+            .es-modal__btn--trade,
+            .es-modal__btn--pause {
+                grid-column: 1 / -1;
+                order: -1;
+            }
         }
     }
 
