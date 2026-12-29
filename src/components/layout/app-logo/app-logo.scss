@@ -16,26 +16,58 @@
     }
 
     &__logo-text {
-        display: inline-block;
-        color: #38d5f2;
-        background: linear-gradient(115deg, #7df9ff 0%, #27c8ed 48%, #748bff 100%);
-        background-clip: text;
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        -webkit-text-stroke: 0.5px rgba(10, 31, 57, 0.9);
-        filter: drop-shadow(1px 2px 0 #09223d) drop-shadow(0 0 5px rgba(39, 200, 237, 0.42));
-        font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif;
-        font-size: 2.1rem;
-        font-style: italic;
-        font-weight: 900;
-        letter-spacing: -0.075em;
+        display: inline-flex;
+        align-items: center;
+        color: #0f172a;
+        font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        font-size: 2rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
         line-height: 1;
         text-transform: uppercase;
-        transform: skew(-7deg) rotate(-2deg);
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
         max-width: 240px;
+    }
+
+    &__logo-text--split {
+        gap: 0;
+        padding-right: 0.7rem;
+    }
+
+    &__logo-primary {
+        color: #0f172a;
+
+        body.theme--dark & {
+            color: #ffffff;
+        }
+    }
+
+    &__logo-accent {
+        display: inline-flex;
+        align-items: center;
+        color: #00d1f0;
+    }
+
+    &__logo-a-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+
+    &__logo-a-char {
+        color: #00d1f0;
+        // Clip the lower-right corner subtly so the upward arrow reads cleanly through the A
+        clip-path: polygon(0 0, 100% 0, 100% 42%, 52% 96%, 0 100%);
+    }
+
+    &__logo-arrow {
+        position: absolute;
+        left: 0.22em;
+        bottom: -0.02em;
+        width: 0.92em;
+        height: 0.8em;
+        pointer-events: none;
+        overflow: visible;
     }
 
     // Keep the wordmark compact beside the hamburger and account controls.
@@ -46,13 +78,22 @@
         }
 
         .app-header__logo-text {
-            font-size: 1.7rem;
-            max-width: 140px;
+            font-size: 1.65rem;
+            max-width: 155px;
+        }
+
+        .app-header__logo-text--split {
+            padding-right: 0.5rem;
         }
     }
 }
 
+body.theme--dark .app-header__logo-primary,
+body.theme--dark .app-header__logo-text {
+    color: #ffffff;
+}
+
 .mobile-menu__header .app-header__logo-text {
-    display: block;
-    max-width: 180px;
+    display: inline-flex;
+    max-width: 185px;
 }

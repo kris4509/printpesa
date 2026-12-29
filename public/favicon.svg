@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <!-- Cyan to Emerald gradient for the second interlocking P -->
+    <linearGradient id="ppGrad" x1="35" y1="25" x2="84" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+
+    <!-- Reusable geometric P path (origin 0,0; width 49, height 56; bar 10, stem 12, inner bowl height 18) -->
+    <path
+      id="pShape"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M0 0H30C40.4934 0 49 8.50659 49 19C49 29.4934 40.4934 38 30 38H12V56H0V0ZM12 10V28H29.5C34.4706 28 38.5 23.9706 38.5 19C38.5 14.0294 34.4706 10 29.5 10H12Z"
+    />
+
+    <!-- White P cutout where the cyan-emerald P's top bar passes through the white bowl curve -->
+    <mask id="cutWhite" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect x="0" y="0" width="100" height="100" fill="#FFFFFF" />
+      <rect x="52" y="25.5" width="22" height="17" fill="#000000" />
+    </mask>
+
+    <!-- Cyan-emerald P cutout where the white P's lower bar passes over the stem -->
+    <mask id="cutAccent" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect x="0" y="0" width="100" height="100" fill="#FFFFFF" />
+      <rect x="33" y="39" width="15.5" height="15" fill="#000000" />
+    </mask>
+  </defs>
+
+  <!-- First P: solid white (#F8FAFC), floating on transparent background -->
+  <g mask="url(#cutWhite)">
+    <g transform="translate(17, 13)">
+      <use href="#pShape" fill="#F8FAFC" />
+    </g>
+  </g>
+
+  <!-- Second interlocking P: cyan-to-emerald gradient, floating on transparent background -->
+  <g mask="url(#cutAccent)">
+    <g transform="translate(35, 29)">
+      <use href="#pShape" fill="url(#ppGrad)" />
+    </g>
+  </g>
+</svg>

@@ -276,6 +276,8 @@ const MiniDcirclesPanel: React.FC = () => {
         const total = ticks.length || 1;
         const evenPct = (evenCount / total) * 100;
         const oddPct = (oddCount / total) * 100;
+        const overPct = (overCount / total) * 100;
+        const underPct = (underCount / total) * 100;
 
         return {
             evenPct: evenPct.toFixed(1),
@@ -283,8 +285,11 @@ const MiniDcirclesPanel: React.FC = () => {
             evenOddDiff: Math.abs(evenPct - oddPct).toFixed(1),
             isEvenGreater: evenPct > oddPct,
             isOddGreater: oddPct > evenPct,
-            overPct: ((overCount / total) * 100).toFixed(1),
-            underPct: ((underCount / total) * 100).toFixed(1),
+            overPct: overPct.toFixed(1),
+            underPct: underPct.toFixed(1),
+            overUnderDiff: Math.abs(overPct - underPct).toFixed(1),
+            isOverGreater: overPct > underPct,
+            isUnderGreater: underPct > overPct,
             risePct: ((riseCount / total) * 100).toFixed(1),
             fallPct: ((fallCount / total) * 100).toFixed(1),
         };
@@ -525,8 +530,15 @@ const MiniDcirclesPanel: React.FC = () => {
                         </span>
                     </div>
                     <div className='mini-dc-bar-row'>
-                        <span className='mini-dc-bar-row__label mini-dc-bar-row__label--green'>
-                            OVER 4 {patternMetrics.overPct}%
+                        <span
+                            className={`mini-dc-bar-row__label mini-dc-bar-row__label--green ${
+                                patternMetrics.isOverGreater ? 'mini-dc-bar-row__label--winning' : ''
+                            }`}
+                        >
+                            OVER 4 {patternMetrics.overPct}%{' '}
+                            {patternMetrics.isOverGreater && (
+                                <span className='mini-dc-diff'>(+{patternMetrics.overUnderDiff}%)</span>
+                            )}
                         </span>
                         <div className='mini-dc-bar-track'>
                             <div
@@ -534,7 +546,14 @@ const MiniDcirclesPanel: React.FC = () => {
                                 style={{ width: `${patternMetrics.overPct}%` }}
                             />
                         </div>
-                        <span className='mini-dc-bar-row__label mini-dc-bar-row__label--red'>
+                        <span
+                            className={`mini-dc-bar-row__label mini-dc-bar-row__label--red ${
+                                patternMetrics.isUnderGreater ? 'mini-dc-bar-row__label--winning' : ''
+                            }`}
+                        >
+                            {patternMetrics.isUnderGreater && (
+                                <span className='mini-dc-diff'>(+{patternMetrics.overUnderDiff}%)</span>
+                            )}{' '}
                             UNDER 5 {patternMetrics.underPct}%
                         </span>
                     </div>
