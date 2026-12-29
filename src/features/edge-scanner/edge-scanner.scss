@@ -597,8 +597,13 @@ $es-violet: #a78bfa;
         text-align: left;
         transition: border-color 0.15s ease, background-color 0.15s ease;
 
-        &:hover {
+        &:hover:not(:disabled) {
             border-color: $es-border-strong;
+        }
+
+        &:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
         }
 
         &--active {
@@ -657,6 +662,11 @@ $es-violet: #a78bfa;
 
             &:focus {
                 border-color: $es-cyan;
+            }
+
+            &:disabled {
+                opacity: 0.55;
+                cursor: not-allowed;
             }
 
             @media (max-width: 768px) {
@@ -831,9 +841,14 @@ $es-violet: #a78bfa;
         cursor: pointer;
         transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 
-        &:hover {
+        &:hover:not(:disabled) {
             border-color: $es-border-strong;
             color: $es-text-primary;
+        }
+
+        &:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
         }
 
         &--active {

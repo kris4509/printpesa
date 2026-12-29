@@ -724,6 +724,10 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const updateConfig = useCallback(
         (patch: Partial<EdgeScannerConfig>) => {
+            if ((isAutoTradingRef.current && !isPausedRef.current) || isOrderInFlightRef.current) {
+                addLog('warn', 'Settings are locked while Auto-Trade is running. Pause or Stop first to edit.');
+                return;
+            }
             setConfig(prev => {
                 const next: EdgeScannerConfig = { ...prev, ...patch };
                 try {

@@ -92,6 +92,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
 
     const isTradeRunning = isAutoTrading && !isPaused;
     const isActiveEngine = engineState !== 'IDLE' && engineState !== 'STOPPED';
+    const isConfigLocked = isTradeRunning || Boolean(activeContractId);
 
     const handleNumberChange = (key: keyof typeof config, raw: string, min: number, max?: number) => {
         const value = Number(raw);
@@ -277,6 +278,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                         <div className='es-modal__mode-grid es-modal__mode-grid--three'>
                             <button
                                 type='button'
+                                disabled={isConfigLocked}
                                 className={`es-modal__mode-btn${
                                     config.mode === 'over_1' ? ' es-modal__mode-btn--active' : ''
                                 }`}
@@ -289,6 +291,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                             </button>
                             <button
                                 type='button'
+                                disabled={isConfigLocked}
                                 className={`es-modal__mode-btn${
                                     config.mode === 'under_8' ? ' es-modal__mode-btn--active' : ''
                                 }`}
@@ -301,6 +304,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                             </button>
                             <button
                                 type='button'
+                                disabled={isConfigLocked}
                                 className={`es-modal__mode-btn${
                                     config.mode === 'auto' ? ' es-modal__mode-btn--active' : ''
                                 }`}
@@ -345,10 +349,13 @@ export const EdgeScannerModal: React.FC = observer(() => {
                     {/* Config Inputs */}
                     <div className='es-modal__section'>
                         <div className='es-modal__section-header'>
-                            <h3 className='es-modal__section-title'>Configuration</h3>
+                            <h3 className='es-modal__section-title'>
+                                Configuration{isConfigLocked ? ' (Locked while running)' : ''}
+                            </h3>
                             <label className='es-modal__rotate-toggle'>
                                 <input
                                     type='checkbox'
+                                    disabled={isConfigLocked}
                                     checked={config.resetStakeOnRotate}
                                     onChange={e => updateConfig({ resetStakeOnRotate: e.target.checked })}
                                 />
@@ -361,6 +368,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-scan-depth'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={20}
                                     max={1000}
                                     step={10}
@@ -372,6 +380,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                         <button
                                             key={preset}
                                             type='button'
+                                            disabled={isConfigLocked}
                                             onClick={() => updateConfig({ scanDepth: preset })}
                                             style={{
                                                 flex: 1,
@@ -387,7 +396,8 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                                         ? 'rgba(34,211,238,0.12)'
                                                         : 'transparent',
                                                 color: config.scanDepth === preset ? '#22d3ee' : '#94a3b8',
-                                                cursor: 'pointer',
+                                                cursor: isConfigLocked ? 'not-allowed' : 'pointer',
+                                                opacity: isConfigLocked ? 0.5 : 1,
                                             }}
                                         >
                                             {preset}
@@ -400,6 +410,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-base-stake'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={0.35}
                                     step={0.1}
                                     value={config.baseStake}
@@ -411,6 +422,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-take-profit'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={0.1}
                                     step={0.5}
                                     value={config.takeProfit}
@@ -422,6 +434,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-stop-loss'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={0.1}
                                     step={0.5}
                                     value={config.stopLoss}
@@ -433,6 +446,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-martingale'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={1}
                                     max={10}
                                     step={0.1}
@@ -445,6 +459,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-cooldown'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={1}
                                     max={60}
                                     step={1}
@@ -457,6 +472,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                 <input
                                     id='es-max-losses'
                                     type='number'
+                                    disabled={isConfigLocked}
                                     min={1}
                                     max={20}
                                     step={1}
@@ -478,6 +494,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                     <label className='es-modal__rotate-toggle'>
                                         <input
                                             type='checkbox'
+                                            disabled={isConfigLocked}
                                             checked={config.requireEntryTrigger}
                                             onChange={e => updateConfig({ requireEntryTrigger: e.target.checked })}
                                         />
@@ -486,6 +503,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                     <label className='es-modal__rotate-toggle'>
                                         <input
                                             type='checkbox'
+                                            disabled={isConfigLocked}
                                             checked={config.requireNoRedGreenOnEntry}
                                             onChange={e =>
                                                 updateConfig({ requireNoRedGreenOnEntry: e.target.checked })
@@ -502,6 +520,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                         <button
                                             key={d}
                                             type='button'
+                                            disabled={isConfigLocked}
                                             className={`es-modal__entry-chip${
                                                 active ? ' es-modal__entry-chip--active' : ''
                                             }`}
