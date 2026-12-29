@@ -6,6 +6,12 @@ export type TDigitFrequencyAnalysis =
 
 export type TDigitPercentageAnalysis = 'EVEN_PERCENTAGE' | 'ODD_PERCENTAGE' | 'OVER' | 'UNDER';
 export type TDigitDistributionRank = 'highest' | 'second' | 'lowest' | 'second_low' | 'neutral';
+export type TDigitTrendDirection = 'up' | 'down' | 'flat';
+export type TDigitTrend = {
+    direction: TDigitTrendDirection;
+    delta: number;
+    lookback: number;
+};
 
 const isDigit = (value: number) => Number.isInteger(value) && value >= 0 && value <= 9;
 const isValidBarrier = (value: number | undefined): value is number =>
@@ -107,4 +113,33 @@ export const getDigitPercentage = (
     });
 
     return (matching_digits.length / valid_digits.length) * 100;
+};
+
+export const getDigitTrends = (digits: readonly number[], lookback = 50, threshold = 0.2): TDigitTrend[] => {
+    const valid_digits = digits.filter(isDigit);
+    const total = valid_digits.length;
+    const window_size = Math.min(lookback, Math.max(10, Math.floor(total * 0.2)));
+
+    if (total < 10 || total <= window_size) {
+        return Array.from({ length: 10 }, () => ({ direction: 'flat', delta: 0, lookback: 0 }));
+    }
+
+    const current_counts = getDigitCounts(valid_digits);
+    const earlier_digits = valid_digits.slice(0, total - window_size);
+    const earlier_counts = getDigitCounts(earlier_digits);
+    const earlier_total = earlier_digits.length;
+
+    return current_counts.map((count, digit) => {
+        const current_pct = (count / total) * 100;
+        const earlier_pct = (earlier_counts[digit] / earlier_total) * 100;
+        const delta = Number((current_pct - earlier_pct).toFixed(2));
+        const direction: TDigitTrendDirection =
+            delta >= threshold ? 'up' : delta <= -threshold ? 'down' : 'flat';
+
+        return {
+            direction,
+            delta,
+            lookback: window_size,
+        };
+    });
 };

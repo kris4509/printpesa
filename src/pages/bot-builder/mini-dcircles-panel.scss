@@ -37,10 +37,13 @@
 
 // ── Slide-in Panel ────────────────────────────────────────────────────────────
 .mini-dc-panel {
+    --mini-dc-scale: 1;
+    --mini-dc-circle-size: 50px;
     position: fixed;
     top: 50px;
     right: -340px;
     width: 320px;
+    max-width: calc(100vw - 16px);
     max-height: calc(100vh - 70px);
     overflow-y: auto;
     z-index: 1099;
@@ -51,7 +54,7 @@
     border-right: none;
     border-radius: 16px 0 0 16px;
     box-shadow: -6px 0 40px rgba(0, 0, 0, 0.5), inset 1px 0 0 rgba(255, 255, 255, 0.04);
-    transition: right 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: right 0.32s cubic-bezier(0.4, 0, 0.2, 1), width 0.22s ease;
     display: flex;
     flex-direction: column;
     gap: 0;
@@ -63,6 +66,16 @@
 
     &--open {
         right: 0;
+    }
+
+    &--minimized {
+        overflow: hidden;
+        border-radius: 14px;
+    }
+
+    &--resizing {
+        transition: none !important;
+        user-select: none;
     }
 }
 
@@ -111,25 +124,63 @@
     letter-spacing: 0.3px;
 }
 
+.mini-dc-panel__window-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.mini-dc-panel__win-btn,
 .mini-dc-panel__close {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.15);
     background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 13px;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 12px;
+    line-height: 1;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     flex-shrink: 0;
+}
+
+.mini-dc-panel__win-btn:hover {
+    background: rgba(99, 179, 237, 0.22);
+    color: #fff;
+    border-color: rgba(99, 179, 237, 0.55);
+}
+
+.mini-dc-panel__close:hover {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fff;
+    border-color: rgba(239, 68, 68, 0.5);
+}
+
+.mini-dc-panel__resize-handle {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 14px;
+    height: 14px;
+    cursor: ew-resize;
+    border-right: 2px solid rgba(148, 163, 184, 0.55);
+    border-bottom: 2px solid rgba(148, 163, 184, 0.55);
+    border-bottom-right-radius: 4px;
+    opacity: 0.75;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
 
     &:hover {
-        background: rgba(239, 68, 68, 0.25);
-        color: #fff;
-        border-color: rgba(239, 68, 68, 0.5);
+        opacity: 1;
+        border-color: rgba(99, 179, 237, 0.9);
+    }
+
+    @media (max-width: 768px) {
+        display: none;
     }
 }
 
@@ -208,8 +259,8 @@
 .mini-dc-panel__digit-grid {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 6px;
-    padding: 10px 12px;
+    gap: calc(6px * var(--mini-dc-scale));
+    padding: calc(10px * var(--mini-dc-scale)) calc(12px * var(--mini-dc-scale));
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     flex-shrink: 0;
 }
@@ -221,8 +272,8 @@
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    width: 50px;
-    height: 50px;
+    width: var(--mini-dc-circle-size);
+    height: var(--mini-dc-circle-size);
     background: rgba(255, 255, 255, 0.06);
     border: 2px solid rgba(255, 255, 255, 0.12);
     cursor: default;
@@ -258,18 +309,37 @@
 }
 
 .mini-dc-circle__num {
-    font-size: 14px;
+    font-size: calc(14px * var(--mini-dc-scale));
     font-weight: 800;
     color: #fff;
     line-height: 1;
 }
 
 .mini-dc-circle__pct {
-    font-size: 8px;
+    font-size: calc(8px * var(--mini-dc-scale));
     font-weight: 600;
     color: rgba(255, 255, 255, 0.6);
     line-height: 1;
-    margin-top: 1px;
+    margin-top: 2px;
+}
+
+.mini-dc-circle__trend {
+    font-size: calc(7px * var(--mini-dc-scale));
+    font-weight: 800;
+    line-height: 1;
+    margin-top: 2px;
+
+    &--up {
+        color: #22c55e;
+    }
+
+    &--down {
+        color: #ef4444;
+    }
+
+    &--flat {
+        color: rgba(148, 163, 184, 0.8);
+    }
 }
 
 .mini-dc-circle__pointer {

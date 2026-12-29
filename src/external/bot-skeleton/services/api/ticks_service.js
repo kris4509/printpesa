@@ -76,10 +76,12 @@ export default class TicksService {
 
             if (style === 'ticks' && this.ticks.has(symbol)) {
                 resolve(this.ticks.get(symbol));
+                return;
             }
 
             if (style === 'candles' && this.candles.hasIn([symbol, Number(granularity)])) {
                 resolve(this.candles.getIn([symbol, Number(granularity)]));
+                return;
             }
             this.requestStream({ ...options, style })
                 .then(res => {

@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { DCIRCLES_MARKETS } from '@/constants/dcircles-markets';
 import { useDcirclesTicks } from '@/hooks/useDcirclesTicks';
-import { getDigitDistribution } from '@/utils/digit-statistics';
+import { getDigitDistribution, getDigitTrends } from '@/utils/digit-statistics';
 import './mini-dcircles-panel.scss';
 
 const TICK_COUNTS = [
@@ -11,8 +11,25 @@ const TICK_COUNTS = [
     { value: 1000, label: '1000' },
 ];
 
+const MOBILE_BREAKPOINT = 768;
+const MIN_PANEL_WIDTH = 300;
+const MAX_PANEL_WIDTH = 780;
+const DEFAULT_MOBILE_WIDTH = 320;
+const DEFAULT_DESKTOP_WIDTH = 420;
+const EXPANDED_DESKTOP_WIDTH = 660;
+
+const getDefaultPanelWidth = () =>
+    typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT
+        ? Math.min(DEFAULT_MOBILE_WIDTH, window.innerWidth - 16)
+        : Math.min(DEFAULT_DESKTOP_WIDTH, window.innerWidth - 32);
+
 const MiniDcirclesPanel: React.FC = () => {
     const [isOpen, setIsOpen] = useState(false);
+    const [isMinimized, setIsMinimized] = useState(false);
+    const [isExpanded, setIsExpanded] = useState(false);
+    const [panelWidth, setPanelWidth] = useState<number>(getDefaultPanelWidth);
+    const [isResizing, setIsResizing] = useState(false);
+    const [hasCustomWidth, setHasCustomWidth] = useState(false);
 
     // ── All tick data comes from the shared singleton — same data as Dcircles page ──
     const {
@@ -33,6 +50,9 @@ const MiniDcirclesPanel: React.FC = () => {
         posX: 0,
         posY: 0,
     });
+    const resizeStartRef = useRef<{ mouseX: number; width: number }>({ mouseX: 0, width: DEFAULT_DESKTOP_WIDTH });
+    const prevWidthRef = useRef<number>(getDefaultPanelWidth());
+    const prevPositionRef = useRef<{ x: number; y: number } | null>(null);
 
     // Toggle Button Dragging state
     const [togglePosition, setTogglePosition] = useState<{ x: number; y: number } | null>(null);
@@ -47,11 +67,36 @@ const MiniDcirclesPanel: React.FC = () => {
 
     const panelRef = useRef<HTMLDivElement | null>(null);
 
+    // ── Responsive default width on viewport resize ──────────────────────────
+    useEffect(() => {
+        const handleWindowResize = () => {
+            if (!hasCustomWidth && !isExpanded) {
+                setPanelWidth(getDefaultPanelWidth());
+            } else {
+                const maxAllowed = Math.max(MIN_PANEL_WIDTH, window.innerWidth - 16);
+                setPanelWidth(prev => Math.min(prev, maxAllowed));
+            }
+            setPosition(prev => {
+                if (!prev) return prev;
+                return {
+                    x: Math.max(8, Math.min(window.innerWidth - 200, prev.x)),
+                    y: Math.max(8, Math.min(window.innerHeight - 60, prev.y)),
+                };
+            });
+        };
+
+        window.addEventListener('resize', handleWindowResize);
+        return () => window.removeEventListener('resize', handleWindowResize);
+    }, [hasCustomWidth, isExpanded]);
+
     // ── Panel drag ────────────────────────────────────────────────────────────
     const handleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
         const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
         const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-        const currentPos = position || { x: window.innerWidth - 340, y: 70 };
+        const currentPos = position || {
+            x: Math.max(10, window.innerWidth - panelWidth - 20),
+            y: 70,
+        };
         dragStartRef.current = {
             mouseX: clientX,
             mouseY: clientY,
@@ -68,8 +113,10 @@ const MiniDcirclesPanel: React.FC = () => {
             const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
             const deltaX = clientX - dragStartRef.current.mouseX;
             const deltaY = clientY - dragStartRef.current.mouseY;
-            let newX = Math.max(10, Math.min(window.innerWidth - 330, dragStartRef.current.posX + deltaX));
-            let newY = Math.max(10, Math.min(window.innerHeight - 400, dragStartRef.current.posY + deltaY));
+            const maxX = Math.max(10, window.innerWidth - Math.min(panelWidth, window.innerWidth - 20) - 10);
+            const maxY = Math.max(10, window.innerHeight - (isMinimized ? 60 : 120));
+            const newX = Math.max(10, Math.min(maxX, dragStartRef.current.posX + deltaX));
+            const newY = Math.max(10, Math.min(maxY, dragStartRef.current.posY + deltaY));
             setPosition({ x: newX, y: newY });
         };
         const handleMouseUp = () => setIsDragging(false);
@@ -84,7 +131,69 @@ const MiniDcirclesPanel: React.FC = () => {
             window.removeEventListener('touchmove', handleMouseMove);
             window.removeEventListener('touchend', handleMouseUp);
         };
-    }, [isDragging]);
+    }, [isDragging, panelWidth, isMinimized]);
+
+    // ── Panel corner resize ───────────────────────────────────────────────────
+    const handleResizeMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
+        e.stopPropagation();
+        const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+        resizeStartRef.current = {
+            mouseX: clientX,
+            width: panelWidth,
+        };
+        setIsResizing(true);
+    };
+
+    useEffect(() => {
+        if (!isResizing) return;
+        const handleResizeMove = (e: MouseEvent | TouchEvent) => {
+            const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+            const deltaX = clientX - resizeStartRef.current.mouseX;
+            const maxAllowed = Math.min(MAX_PANEL_WIDTH, window.innerWidth - 20);
+            const nextWidth = Math.max(MIN_PANEL_WIDTH, Math.min(maxAllowed, resizeStartRef.current.width + deltaX));
+            setPanelWidth(nextWidth);
+            setHasCustomWidth(true);
+            if (isExpanded) setIsExpanded(false);
+        };
+        const handleResizeUp = () => setIsResizing(false);
+
+        window.addEventListener('mousemove', handleResizeMove);
+        window.addEventListener('mouseup', handleResizeUp);
+        window.addEventListener('touchmove', handleResizeMove);
+        window.addEventListener('touchend', handleResizeUp);
+        return () => {
+            window.removeEventListener('mousemove', handleResizeMove);
+            window.removeEventListener('mouseup', handleResizeUp);
+            window.removeEventListener('touchmove', handleResizeMove);
+            window.removeEventListener('touchend', handleResizeUp);
+        };
+    }, [isResizing, isExpanded]);
+
+    const handleToggleMinimize = (e: React.MouseEvent | React.TouchEvent) => {
+        e.stopPropagation();
+        setIsMinimized(prev => !prev);
+    };
+
+    const handleToggleExpand = (e: React.MouseEvent | React.TouchEvent) => {
+        e.stopPropagation();
+        setIsMinimized(false);
+        if (!isExpanded) {
+            prevWidthRef.current = panelWidth;
+            prevPositionRef.current = position;
+            const targetWidth = Math.min(EXPANDED_DESKTOP_WIDTH, window.innerWidth - 24);
+            setPanelWidth(targetWidth);
+            setPosition({
+                x: Math.max(12, Math.round((window.innerWidth - targetWidth) / 2)),
+                y: 64,
+            });
+            setIsExpanded(true);
+        } else {
+            const restoredWidth = Math.min(prevWidthRef.current || getDefaultPanelWidth(), window.innerWidth - 20);
+            setPanelWidth(restoredWidth);
+            setPosition(prevPositionRef.current);
+            setIsExpanded(false);
+        }
+    };
 
     // ── Toggle button drag ────────────────────────────────────────────────────
     const handleToggleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
@@ -141,8 +250,12 @@ const MiniDcirclesPanel: React.FC = () => {
     const currentLastDigit = ticks.length > 0 ? ticks[ticks.length - 1].digit : null;
 
     // Use .toFixed(2) to match dcircles page and Deriv's SmartChart precision
-    const { percentages, rankMap } = useMemo(() => {
-        return getDigitDistribution(ticks.map(tick => tick.digit));
+    const { percentages, rankMap, trends } = useMemo(() => {
+        const digits = ticks.map(tick => tick.digit);
+        return {
+            ...getDigitDistribution(digits),
+            trends: getDigitTrends(digits),
+        };
     }, [ticks]);
 
     const patternMetrics = useMemo(() => {
@@ -179,16 +292,27 @@ const MiniDcirclesPanel: React.FC = () => {
 
     const selectedMarketLabel = DCIRCLES_MARKETS.find(m => m.value === selectedMarket)?.shortLabel || selectedMarket;
 
-    const inlineStyle = position
-        ? {
-              left: `${position.x}px`,
-              top: `${position.y}px`,
-              right: 'auto',
-              bottom: 'auto',
-              borderRadius: '16px',
-              borderRight: '1px solid rgba(99, 179, 237, 0.2)',
-          }
-        : undefined;
+    // Scale circles and typography smoothly relative to the baseline 320px width
+    const panelScale = Math.max(1, Math.min(1.65, panelWidth / 320));
+    const circleSize = Math.round(50 * Math.min(1.5, panelScale));
+
+    const inlineStyle: React.CSSProperties = {
+        width: `${panelWidth}px`,
+        '--mini-dc-scale': panelScale,
+        '--mini-dc-circle-size': `${circleSize}px`,
+        ...(position
+            ? {
+                  left: `${position.x}px`,
+                  top: `${position.y}px`,
+                  right: 'auto',
+                  bottom: 'auto',
+                  borderRadius: '16px',
+                  borderRight: '1px solid rgba(99, 179, 237, 0.2)',
+              }
+            : {
+                  right: isOpen ? '0px' : `${-(panelWidth + 24)}px`,
+              }),
+    } as React.CSSProperties;
 
     const toggleInlineStyle = togglePosition
         ? {
@@ -222,7 +346,9 @@ const MiniDcirclesPanel: React.FC = () => {
                 ref={panelRef}
                 className={`mini-dc-panel${isOpen ? ' mini-dc-panel--open' : ''}${
                     isDragging ? ' mini-dc-panel--dragging' : ''
-                }`}
+                }${isResizing ? ' mini-dc-panel--resizing' : ''}${
+                    isMinimized ? ' mini-dc-panel--minimized' : ''
+                }${isExpanded ? ' mini-dc-panel--expanded' : ''}`}
                 style={inlineStyle}
                 aria-hidden={!isOpen}
             >
@@ -234,33 +360,52 @@ const MiniDcirclesPanel: React.FC = () => {
                     title='Click and drag to move panel'
                 >
                     <div className='mini-dc-panel__header-info'>
-                        <span className='mini-dc-panel__title'>LIVE ANALYSIS (DRAGGABLE ⣿)</span>
+                        <span className='mini-dc-panel__title'>
+                            {isMinimized ? `${selectedMarketLabel} · ${currentPrice}` : 'LIVE ANALYSIS (DRAGGABLE ⣿)'}
+                        </span>
                         <span className='mini-dc-panel__subtitle'>Digit Distribution</span>
                     </div>
-                    <button
-                        className='mini-dc-panel__close'
+                    <div
+                        className='mini-dc-panel__window-actions'
                         onMouseDown={e => e.stopPropagation()}
                         onPointerDown={e => e.stopPropagation()}
                         onTouchStart={e => e.stopPropagation()}
-                        onClick={e => {
-                            e.stopPropagation();
-                            setIsOpen(false);
-                        }}
-                        onPointerUp={e => {
-                            e.stopPropagation();
-                            setIsOpen(false);
-                        }}
-                        onTouchEnd={e => {
-                            e.stopPropagation();
-                            setIsOpen(false);
-                        }}
-                        aria-label='Close digit panel'
                     >
-                        ✕
-                    </button>
+                        <button
+                            type='button'
+                            className='mini-dc-panel__win-btn'
+                            onClick={handleToggleMinimize}
+                            title={isMinimized ? 'Restore panel' : 'Minimize panel'}
+                            aria-label={isMinimized ? 'Restore digit panel' : 'Minimize digit panel'}
+                        >
+                            {isMinimized ? '▢' : '–'}
+                        </button>
+                        <button
+                            type='button'
+                            className='mini-dc-panel__win-btn'
+                            onClick={handleToggleExpand}
+                            title={isExpanded ? 'Restore size' : 'Enlarge panel'}
+                            aria-label={isExpanded ? 'Restore digit panel size' : 'Enlarge digit panel'}
+                        >
+                            {isExpanded ? '❐' : '□'}
+                        </button>
+                        <button
+                            type='button'
+                            className='mini-dc-panel__close'
+                            onClick={e => {
+                                e.stopPropagation();
+                                setIsOpen(false);
+                            }}
+                            aria-label='Close digit panel'
+                        >
+                            ✕
+                        </button>
+                    </div>
                 </div>
 
-                {/* Market + Ticks Selectors */}
+                {!isMinimized && (
+                    <>
+                        {/* Market + Ticks Selectors */}
                 <div className='mini-dc-panel__controls'>
                     <div className='mini-dc-panel__control-group'>
                         <label>MARKET</label>
@@ -298,14 +443,27 @@ const MiniDcirclesPanel: React.FC = () => {
                     {percentages.map((pct, digit) => {
                         const rank = rankMap[digit] || 'neutral';
                         const isCurrent = currentLastDigit === digit;
+                        const trend = trends[digit] || { direction: 'flat', delta: 0, lookback: 0 };
+                        const trendSymbol =
+                            trend.direction === 'up' ? '▲' : trend.direction === 'down' ? '▼' : '–';
+                        const trendTitle =
+                            trend.lookback > 0
+                                ? `Digit ${digit}: ${pct}% (${trendSymbol} ${trend.delta > 0 ? '+' : ''}${trend.delta.toFixed(2)}% over last ${trend.lookback} ticks)`
+                                : `Digit ${digit}: ${pct}%`;
                         return (
                             <div
                                 key={digit}
                                 className={`mini-dc-circle mini-dc-circle--${rank}${isCurrent ? ' mini-dc-circle--active' : ''}`}
-                                title={`Digit ${digit}: ${pct}%`}
+                                title={trendTitle}
                             >
                                 <span className='mini-dc-circle__num'>{digit}</span>
                                 <span className='mini-dc-circle__pct'>{pct}%</span>
+                                <span
+                                    className={`mini-dc-circle__trend mini-dc-circle__trend--${trend.direction}`}
+                                    aria-label={`${trend.direction} ${trend.delta > 0 ? '+' : ''}${trend.delta.toFixed(1)}%`}
+                                >
+                                    {trendSymbol}
+                                </span>
                                 {isCurrent && <div className='mini-dc-circle__pointer' />}
                             </div>
                         );
@@ -372,13 +530,24 @@ const MiniDcirclesPanel: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Footer: Ticks count */}
-                <div className='mini-dc-panel__footer'>
-                    <span>{ticks.length} ticks loaded</span>
-                    <span className='mini-dc-panel__last-digit'>
-                        LAST: <strong>{currentLastDigit !== null ? currentLastDigit : '-'}</strong>
-                    </span>
-                </div>
+                        {/* Footer: Ticks count */}
+                        <div className='mini-dc-panel__footer'>
+                            <span>{ticks.length} ticks loaded</span>
+                            <span className='mini-dc-panel__last-digit'>
+                                LAST: <strong>{currentLastDigit !== null ? currentLastDigit : '-'}</strong>
+                            </span>
+                        </div>
+
+                        {/* Bottom-right resize handle */}
+                        <div
+                            className='mini-dc-panel__resize-handle'
+                            onMouseDown={handleResizeMouseDown}
+                            onTouchStart={handleResizeMouseDown}
+                            title='Drag to resize panel'
+                            aria-hidden='true'
+                        />
+                    </>
+                )}
             </div>
         </>
     );

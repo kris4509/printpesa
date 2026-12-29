@@ -255,10 +255,62 @@
         font-size: 1.0rem;
         font-weight: 600;
         color: #64748b;
-        margin-top: 0.3rem;
+        margin-top: 0.2rem;
+        line-height: 1;
 
         :global(body.theme--dark) & {
             color: #94a3b8;
+        }
+    }
+
+    &__trend {
+        font-size: 0.75rem;
+        font-weight: 800;
+        line-height: 1;
+        margin-top: 0.2rem;
+
+        &--up {
+            color: #16a34a;
+        }
+
+        &--down {
+            color: #ef4444;
+        }
+
+        &--flat {
+            color: #94a3b8;
+        }
+
+        :global(body.theme--dark) & {
+            &--up {
+                color: #22c55e;
+            }
+        }
+    }
+
+    &__delta {
+        font-size: 0.85rem;
+        font-weight: 700;
+        line-height: 1;
+        margin-top: 0.45rem;
+        letter-spacing: 0.01em;
+
+        &--up {
+            color: #16a34a;
+        }
+
+        &--down {
+            color: #ef4444;
+        }
+
+        &--flat {
+            color: #94a3b8;
+        }
+
+        :global(body.theme--dark) & {
+            &--up {
+                color: #22c55e;
+            }
         }
     }
 

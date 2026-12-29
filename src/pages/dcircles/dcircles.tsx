@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { Localize } from '@deriv-com/translations';
 import { DCIRCLES_MARKETS } from '@/constants/dcircles-markets';
 import { useDcirclesTicks } from '@/hooks/useDcirclesTicks';
-import { getDigitDistribution, getDigitPercentage } from '@/utils/digit-statistics';
+import { getDigitDistribution, getDigitPercentage, getDigitTrends } from '@/utils/digit-statistics';
 import './dcircles.scss';
 
 const TICK_COUNTS = [
@@ -31,11 +31,11 @@ const Dcircles = observer(() => {
 
     // ── Percentage distributions for digits 0-9 ──────────────────────────────
     // Uses .toFixed(2) to match Deriv's SmartChart precision (2 decimal places).
-    const { counts, percentages, rankMap, highestInfo, secondInfo, lowestInfo, secondLowInfo } =
+    const { counts, percentages, rankMap, trends, highestInfo, secondInfo, lowestInfo, secondLowInfo } =
         useMemo(() => {
-            const { percentages: pcts, rankMap: rMap } = getDigitDistribution(
-                ticks.map(tick => tick.digit)
-            );
+            const digits = ticks.map(tick => tick.digit);
+            const { percentages: pcts, rankMap: rMap } = getDigitDistribution(digits);
+            const digitTrends = getDigitTrends(digits);
 
             const getFirstDigitForRank = (rankType: string) => {
                 const entry = Object.entries(rMap).find(([, r]) => r === rankType);
@@ -47,6 +47,7 @@ const Dcircles = observer(() => {
             return {
                 percentages: pcts,
                 rankMap: rMap,
+                trends: digitTrends,
                 highestInfo: getFirstDigitForRank('highest'),
                 secondInfo: getFirstDigitForRank('second'),
                 lowestInfo: getFirstDigitForRank('lowest'),
@@ -185,16 +186,36 @@ const Dcircles = observer(() => {
                             {percentages.map((pct, digit) => {
                                 const rank = rankMap[digit] || 'neutral';
                                 const isCurrent = currentLastDigit === digit;
+                                const trend = trends[digit] || { direction: 'flat', delta: 0, lookback: 0 };
+                                const trendSymbol =
+                                    trend.direction === 'up' ? '▲' : trend.direction === 'down' ? '▼' : '–';
+                                const deltaLabel = `${trend.delta > 0 ? '+' : ''}${trend.delta.toFixed(1)}%`;
+                                const trendTitle =
+                                    trend.lookback > 0
+                                        ? `Digit ${digit}: ${pct}% (${trendSymbol} ${trend.delta > 0 ? '+' : ''}${trend.delta.toFixed(2)}% over last ${trend.lookback} ticks)`
+                                        : `Digit ${digit}: ${pct}%`;
 
                                 return (
                                     <div
                                         key={digit}
                                         className={`dc-digit-item dc-digit-item--${rank}${isCurrent ? ' dc-digit-item--active' : ''}`}
+                                        title={trendTitle}
                                     >
                                         <div className='dc-digit-item__circle'>
                                             <span className='dc-digit-item__num'>{digit}</span>
                                             <span className='dc-digit-item__pct'>{pct}%</span>
+                                            <span
+                                                className={`dc-digit-item__trend dc-digit-item__trend--${trend.direction}`}
+                                                aria-label={`${trend.direction} ${deltaLabel}`}
+                                            >
+                                                {trendSymbol}
+                                            </span>
                                         </div>
+                                        <span
+                                            className={`dc-digit-item__delta dc-digit-item__delta--${trend.direction}`}
+                                        >
+                                            {deltaLabel}
+                                        </span>
                                         {isCurrent && <div className='dc-digit-item__pointer' />}
                                     </div>
                                 );

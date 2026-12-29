@@ -573,7 +573,9 @@ export default class RunPanelStore {
     };
 
     onBotReadyEvent = () => {
-        this.setIsRunning(false);
+        if (!this.dbot?.is_bot_running) {
+            this.setIsRunning(false);
+        }
         observer.unregisterAll('bot.bot_ready');
     };
 
