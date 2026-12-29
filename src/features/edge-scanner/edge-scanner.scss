@@ -456,6 +456,72 @@ $es-violet: #a78bfa;
         margin: 0;
     }
 
+    // Stop Reason Banner
+    &__stop-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.9rem 1.2rem;
+        border-radius: 0.7rem;
+        border: 1px solid $es-border-strong;
+        background: $es-bg-panel;
+
+        &--take_profit {
+            border-color: rgba($es-emerald, 0.55);
+            background: rgba($es-emerald, 0.12);
+            color: $es-emerald;
+        }
+
+        &--stop_loss,
+        &--max_losses {
+            border-color: rgba($es-rose, 0.55);
+            background: rgba($es-rose, 0.12);
+            color: $es-rose;
+        }
+
+        &--manual {
+            border-color: $es-border-strong;
+            background: $es-bg-card;
+            color: $es-text-secondary;
+        }
+    }
+
+    &__stop-banner-content {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+        flex-wrap: wrap;
+        font-size: 1.15rem;
+
+        strong {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 1.1rem;
+            letter-spacing: 0.04em;
+        }
+
+        span {
+            color: $es-text-primary;
+        }
+    }
+
+    &__stop-banner-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.3rem;
+        border-radius: 0.4rem;
+        border: none;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        opacity: 0.75;
+
+        &:hover {
+            opacity: 1;
+        }
+    }
+
     // Mode Selector
     &__mode-grid {
         display: grid;

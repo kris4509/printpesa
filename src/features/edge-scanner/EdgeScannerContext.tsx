@@ -100,6 +100,11 @@ const formatTime = (): string => {
     return now.toTimeString().slice(0, 8);
 };
 
+export type EdgeScannerStopReason = {
+    type: 'take_profit' | 'stop_loss' | 'max_losses' | 'manual';
+    message: string;
+} | null;
+
 export interface EdgeScannerContextValue {
     // UI state
     isModalOpen: boolean;
@@ -134,6 +139,8 @@ export interface EdgeScannerContextValue {
     activeStrategy: EdgeScannerStrategy;
     bestOverCandidate: MarketSideCandidate | null;
     bestUnderCandidate: MarketSideCandidate | null;
+    stopReason: EdgeScannerStopReason;
+    dismissStopReason: () => void;
 
     // Session metrics
     sessionProfit: number;
@@ -177,6 +184,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const [activeContractId, setActiveContractId] = useState<number | null>(null);
     const [activeContractLabel, setActiveContractLabel] = useState<string | null>(null);
     const [isEntryActivated, setIsEntryActivated] = useState(false);
+    const [stopReason, setStopReason] = useState<EdgeScannerStopReason>(null);
     const [marketSnapshots, setMarketSnapshots] = useState<Record<string, MarketDigitStats>>({});
 
     const [sessionProfit, setSessionProfit] = useState(0);
@@ -288,7 +296,11 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }, [setEntryActivatedSynced]);
 
     const stopEngineInternal = useCallback(
-        (reason?: string, level: EdgeScannerLogEntry['level'] = 'info') => {
+        (
+            reason?: string,
+            level: EdgeScannerLogEntry['level'] = 'info',
+            stopType: NonNullable<EdgeScannerStopReason>['type'] = 'manual'
+        ) => {
             clearCooldownTimers();
             isAutoTradingRef.current = false;
             isPausedRef.current = false;
@@ -301,6 +313,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             edgeScannerTickAggregator.stop();
 
             if (reason) {
+                setStopReason({ type: stopType, message: reason });
                 addLog(level, reason);
             }
         },
@@ -439,22 +452,25 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         // Pre-trade risk guards: Take Profit, Stop Loss, Max Consecutive Losses
         if (sessionProfitRef.current >= cfg.takeProfit) {
             stopEngineInternal(
-                `Take Profit reached ($${sessionProfitRef.current.toFixed(2)} >= $${cfg.takeProfit.toFixed(2)}). Engine stopped.`,
-                'success'
+                `Target Profit hit: +$${sessionProfitRef.current.toFixed(2)} (target $${cfg.takeProfit.toFixed(2)}).`,
+                'success',
+                'take_profit'
             );
             return;
         }
         if (sessionProfitRef.current <= -cfg.stopLoss) {
             stopEngineInternal(
-                `Stop Loss reached ($${sessionProfitRef.current.toFixed(2)} <= -$${cfg.stopLoss.toFixed(2)}). Engine stopped.`,
-                'error'
+                `Stop Loss hit: -$${Math.abs(sessionProfitRef.current).toFixed(2)} (limit -$${cfg.stopLoss.toFixed(2)}).`,
+                'error',
+                'stop_loss'
             );
             return;
         }
         if (consecutiveLossesRef.current >= cfg.maxConsecutiveLosses) {
             stopEngineInternal(
-                `Max consecutive loss guard hit (${consecutiveLossesRef.current}/${cfg.maxConsecutiveLosses}). Engine stopped.`,
-                'error'
+                `Max consecutive losses hit (${consecutiveLossesRef.current}/${cfg.maxConsecutiveLosses}).`,
+                'error',
+                'max_losses'
             );
             return;
         }
@@ -560,22 +576,25 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             // Re-check post-trade risk limits immediately
             if (nextProfit >= configRef.current.takeProfit) {
                 stopEngineInternal(
-                    `Take Profit hit ($${nextProfit.toFixed(2)} >= $${configRef.current.takeProfit.toFixed(2)}). Engine stopped.`,
-                    'success'
+                    `Target Profit hit: +$${nextProfit.toFixed(2)} (target $${configRef.current.takeProfit.toFixed(2)}).`,
+                    'success',
+                    'take_profit'
                 );
                 return;
             }
             if (nextProfit <= -configRef.current.stopLoss) {
                 stopEngineInternal(
-                    `Stop Loss hit ($${nextProfit.toFixed(2)} <= -$${configRef.current.stopLoss.toFixed(2)}). Engine stopped.`,
-                    'error'
+                    `Stop Loss hit: -$${Math.abs(nextProfit).toFixed(2)} (limit -$${configRef.current.stopLoss.toFixed(2)}).`,
+                    'error',
+                    'stop_loss'
                 );
                 return;
             }
             if (consecutiveLossesRef.current >= configRef.current.maxConsecutiveLosses) {
                 stopEngineInternal(
-                    `Max consecutive loss guard reached (${consecutiveLossesRef.current}/${configRef.current.maxConsecutiveLosses}). Engine stopped.`,
-                    'error'
+                    `Max consecutive losses hit (${consecutiveLossesRef.current}/${configRef.current.maxConsecutiveLosses}).`,
+                    'error',
+                    'max_losses'
                 );
                 return;
             }
@@ -767,6 +786,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const startScanning = useCallback(() => {
         clearCooldownTimers();
+        setStopReason(null);
         setStateSynced('SCANNING');
         setMarketSynced(null);
         addLog('info', `Scanning all 13 Volatility indices (depth: ${configRef.current.scanDepth} ticks)...`);
@@ -803,6 +823,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setLossesCount(0);
         setRecentTrades([]);
         setEntryActivatedSynced(false);
+        setStopReason(null);
         addLog('info', 'Session reset (P/L: $0.00, W/L: 0/0, Stake reset to base).');
     }, [addLog, setEntryActivatedSynced]);
 
@@ -839,6 +860,7 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             setLossesCount(0);
             setRecentTrades([]);
             setEntryActivatedSynced(false);
+            setStopReason(null);
         }
 
         isAutoTradingRef.current = true;
@@ -858,8 +880,10 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }, [addLog, client, evaluateAndMaybeTrade, setEntryActivatedSynced, startScanning]);
 
     const stopEngine = useCallback(() => {
-        stopEngineInternal('EdgeScanner stopped. All tick subscriptions cleaned up.', 'info');
+        stopEngineInternal('EdgeScanner stopped manually. All tick subscriptions cleaned up.', 'info', 'manual');
     }, [stopEngineInternal]);
+
+    const dismissStopReason = useCallback(() => setStopReason(null), []);
 
     const clearLogs = useCallback(() => setLogs([]), []);
     const openModal = useCallback(() => setIsModalOpen(true), []);
@@ -957,6 +981,8 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             activeStrategy: effectiveStrategy,
             bestOverCandidate: comparison.bestOver,
             bestUnderCandidate: comparison.bestUnder,
+            stopReason,
+            dismissStopReason,
             sessionProfit,
             currentStake,
             consecutiveLosses,
@@ -998,6 +1024,8 @@ export const EdgeScannerProvider: React.FC<{ children: React.ReactNode }> = ({ c
             effectiveStrategy,
             comparison.bestOver,
             comparison.bestUnder,
+            stopReason,
+            dismissStopReason,
             sessionProfit,
             currentStake,
             consecutiveLosses,

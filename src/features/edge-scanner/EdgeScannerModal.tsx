@@ -63,6 +63,8 @@ export const EdgeScannerModal: React.FC = observer(() => {
         activeStrategy,
         bestOverCandidate,
         bestUnderCandidate,
+        stopReason,
+        dismissStopReason,
         sessionProfit,
         currentStake,
         consecutiveLosses,
@@ -231,6 +233,36 @@ export const EdgeScannerModal: React.FC = observer(() => {
                             </button>
                         </div>
                     </div>
+
+                    {/* Stop Reason Banner */}
+                    {stopReason && (
+                        <div
+                            className={`es-modal__stop-banner es-modal__stop-banner--${stopReason.type}`}
+                            role='status'
+                            aria-live='polite'
+                        >
+                            <div className='es-modal__stop-banner-content'>
+                                <strong>
+                                    {stopReason.type === 'take_profit'
+                                        ? 'TARGET PROFIT HIT'
+                                        : stopReason.type === 'stop_loss'
+                                        ? 'STOP LOSS HIT'
+                                        : stopReason.type === 'max_losses'
+                                        ? 'MAX LOSS GUARD HIT'
+                                        : 'ENGINE STOPPED'}
+                                </strong>
+                                <span>{stopReason.message}</span>
+                            </div>
+                            <button
+                                type='button'
+                                className='es-modal__stop-banner-close'
+                                onClick={dismissStopReason}
+                                aria-label='Dismiss stop message'
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+                    )}
 
                     {/* Mode Selector */}
                     <div className='es-modal__section'>
