@@ -70,7 +70,7 @@ const sendWithReqId = <T = any>(
             }
         });
 
-        api.send({ ...payload, req_id: reqId }).catch((err: any) => {
+        Promise.resolve(api.send({ ...payload, req_id: reqId })).catch((err: any) => {
             if (settled) return;
             settled = true;
             window.clearTimeout(timer);
@@ -148,7 +148,7 @@ export const executeEdgeScannerTrade = async ({
             window.clearTimeout(timer);
             sub.unsubscribe();
             if (subId && api_base.api) {
-                api_base.api.send({ forget: subId }).catch(() => {});
+                Promise.resolve(api_base.api.send({ forget: subId })).catch(() => {});
                 subId = null;
             }
         };
@@ -201,12 +201,14 @@ export const executeEdgeScannerTrade = async ({
             }
         });
 
-        api.send({
-            proposal_open_contract: 1,
-            contract_id: contractId,
-            subscribe: 1,
-            req_id: watchReqId,
-        }).catch((err: any) => {
+        Promise.resolve(
+            api.send({
+                proposal_open_contract: 1,
+                contract_id: contractId,
+                subscribe: 1,
+                req_id: watchReqId,
+            })
+        ).catch((err: any) => {
             if (settled) return;
             settled = true;
             cleanup();
