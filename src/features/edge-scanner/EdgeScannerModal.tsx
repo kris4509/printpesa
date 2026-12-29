@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import {
     Activity,
@@ -18,6 +18,7 @@ import {
 import { useStore } from '@/hooks/useStore';
 import { VOLATILITY_MARKETS } from '@/constants/dcircles-markets';
 import { useEdgeScanner } from './EdgeScannerContext';
+import { EdgeScannerConfetti } from './EdgeScannerConfetti';
 import {
     evaluateMarketQualification,
     getContractForLossCount,
@@ -87,6 +88,36 @@ export const EdgeScannerModal: React.FC = observer(() => {
     } = useEdgeScanner();
 
     const [showHistory, setShowHistory] = useState(false);
+    const [confettiKey, setConfettiKey] = useState(0);
+    const [confettiIntensity, setConfettiIntensity] = useState<'win' | 'target'>('win');
+    const [lossImpactActive, setLossImpactActive] = useState(false);
+    const prevWinsRef = useRef<number>(winsCount);
+    const prevStopTypeRef = useRef<string | null>(stopReason?.type ?? null);
+
+    useEffect(() => {
+        if (winsCount > prevWinsRef.current) {
+            setConfettiIntensity(stopReason?.type === 'take_profit' ? 'target' : 'win');
+            setConfettiKey(k => k + 1);
+        }
+        prevWinsRef.current = winsCount;
+    }, [winsCount, stopReason?.type]);
+
+    useEffect(() => {
+        const nextType = stopReason?.type ?? null;
+        if (nextType === 'take_profit' && prevStopTypeRef.current !== 'take_profit') {
+            setConfettiIntensity('target');
+            setConfettiKey(k => k + 1);
+        } else if (
+            (nextType === 'stop_loss' || nextType === 'max_losses') &&
+            prevStopTypeRef.current !== nextType
+        ) {
+            setLossImpactActive(true);
+            const timer = window.setTimeout(() => setLossImpactActive(false), 850);
+            prevStopTypeRef.current = nextType;
+            return () => window.clearTimeout(timer);
+        }
+        prevStopTypeRef.current = nextType;
+    }, [stopReason?.type]);
 
     if (!isModalOpen) return null;
 
@@ -153,7 +184,9 @@ export const EdgeScannerModal: React.FC = observer(() => {
                 if (e.target === e.currentTarget) closeModal();
             }}
         >
-            <div className='es-modal'>
+            <div className={`es-modal${lossImpactActive ? ' es-modal--loss-shake' : ''}`}>
+                <EdgeScannerConfetti triggerKey={confettiKey} intensity={confettiIntensity} />
+                {lossImpactActive && <div className='es-loss-vignette' aria-hidden='true' />}
                 {/* Header */}
                 <div className='es-modal__header'>
                     <div className='es-modal__title-group'>
