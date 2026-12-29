@@ -129,7 +129,7 @@ const loadSavedConfig = (): EdgeScannerConfig => {
                 1,
                 Math.min(20, Math.round(Number(parsed.confirmTicks) || DEFAULT_EDGE_SCANNER_CONFIG.confirmTicks))
             ),
-            overRecovery1Barrier: parsed.overRecovery1Barrier === 3 ? 3 : 4,
+            overRecovery1Barrier: parsed.overRecovery1Barrier === 4 ? 4 : 3,
             dailyCapEnabled:
                 typeof parsed.dailyCapEnabled === 'boolean'
                     ? parsed.dailyCapEnabled

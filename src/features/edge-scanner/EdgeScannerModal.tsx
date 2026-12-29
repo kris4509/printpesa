@@ -324,7 +324,7 @@ export const EdgeScannerModal: React.FC = observer(() => {
                             >
                                 <span className='es-modal__mode-name'>{getModeDisplayName('over_1')}</span>
                                 <span className='es-modal__mode-desc'>
-                                    Over 1 → L1: Over 4 → L2+: Under 6
+                                    Over 1 → L1: Over {config.overRecovery1Barrier} → L2+: Under 6
                                 </span>
                             </button>
                             <button
@@ -557,8 +557,8 @@ export const EdgeScannerModal: React.FC = observer(() => {
                                         updateConfig({ overRecovery1Barrier: Number(e.target.value) === 3 ? 3 : 4 })
                                     }
                                 >
-                                    <option value={4}>Over 4 (higher payout)</option>
                                     <option value={3}>Over 3 (V2.1 XML match)</option>
+                                    <option value={4}>Over 4 (higher payout)</option>
                                 </select>
                             </div>
                         </div>

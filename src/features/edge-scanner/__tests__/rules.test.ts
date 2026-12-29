@@ -142,7 +142,7 @@ describe('EdgeScanner rules', () => {
         expect(evaluateMarketQualification(d8Increasing, 'under_8').qualified).toBe(false);
     });
 
-    it('matches Over 1 Mode V2.1 recovery sequence: Over 1 -> Over 4 -> Under 6', () => {
+    it('matches Over 1 Mode V2.1 recovery sequence: Over 1 -> Over 3 -> Under 6', () => {
         expect(getContractForLossCount('over_1', 0)).toMatchObject({
             contractType: 'DIGITOVER',
             barrier: 1,
@@ -150,8 +150,8 @@ describe('EdgeScanner rules', () => {
         });
         expect(getContractForLossCount('over_1', 1)).toMatchObject({
             contractType: 'DIGITOVER',
-            barrier: 4,
-            label: 'Over 4',
+            barrier: 3,
+            label: 'Over 3',
         });
         expect(getContractForLossCount('over_1', 2)).toMatchObject({
             contractType: 'DIGITUNDER',

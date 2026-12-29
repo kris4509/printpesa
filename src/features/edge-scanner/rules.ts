@@ -25,7 +25,7 @@ export const DEFAULT_EDGE_SCANNER_CONFIG: EdgeScannerConfig = {
     requireNoRedGreenOnEntry: true,
     maxStake: 8,
     confirmTicks: 3,
-    overRecovery1Barrier: 4,
+    overRecovery1Barrier: 3,
     dailyCapEnabled: false,
     dailyProfitCap: 6,
     dailyLossCap: 6,
@@ -279,11 +279,11 @@ export const evaluateMarketQualification = (
 
 /**
  * Independent contract & recovery sequence matching the V2.1 Destroyer references:
- * - Over 1 Mode:
+ * - Over 1 Mode (matches Over Destroyer V2.1.xml):
  *   - 0 losses: Over 1 (DIGITOVER, barrier 1)
- *   - 1 loss:   Over 4 (DIGITOVER, barrier 4)
+ *   - 1 loss:   Over 3 (DIGITOVER, barrier 3 by default; configurable to 4)
  *   - 2+ losses: Under 6 (DIGITUNDER, barrier 6)
- * - Under 8 Mode (mirrors Under Destroyer V2.1):
+ * - Under 8 Mode (mirrors Under Destroyer V2.1.xml):
  *   - 0 losses: Under 8 (DIGITUNDER, barrier 8)
  *   - 1 loss:   Under 6 (DIGITUNDER, barrier 6)
  *   - 2+ losses: Over 4 (DIGITOVER, barrier 4)
@@ -291,7 +291,7 @@ export const evaluateMarketQualification = (
 export const getContractForLossCount = (
     mode: EdgeScannerMode,
     lossCount: number,
-    overRecovery1Barrier: 3 | 4 = 4
+    overRecovery1Barrier: 3 | 4 = 3
 ): TradeContractSpec => {
     const safeLoss = Math.max(0, Math.floor(lossCount));
 
